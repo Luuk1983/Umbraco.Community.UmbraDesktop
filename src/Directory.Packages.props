@@ -2,15 +2,12 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
-    <!-- The oldest Umbraco the packages install on. On this branch that is Umbraco 19's newest
-         release candidate (issue #196): the 19 line is tested against the prereleases, so the floor
-         is one of them, the newest: rc2 since 2026-11-27. Not beta1 in any case: the release
-         candidates run on the final .NET 11 (the 11.0.0 packages) where beta1 ran on its release
-         candidate, and nobody should build against that any more.
-         TODO(19.0.0): move the floor to the stable 19.0.0 so consumers never resolve to a prerelease
-         of the host. The build action's floor check (backoffice/scripts/check-umbraco-floor.mjs)
-         holds every packed bundle to this release; it sees imports only, not members. -->
-    <UmbraDesktopUmbracoFloor>19.0.0-rc2</UmbraDesktopUmbracoFloor>
+    <!-- The oldest Umbraco the packages install on: the stable 19.0.0, so no site resolves to a
+         prerelease of the host. The 19 line was built against the release candidates first
+         (issue #196) and moved here when 19.0.0 shipped. The build action's floor check
+         (backoffice/scripts/check-umbraco-floor.mjs) holds every packed bundle to this release; it
+         sees imports only, not members. -->
+    <UmbraDesktopUmbracoFloor>19.0.0</UmbraDesktopUmbracoFloor>
   </PropertyGroup>
   <ItemGroup>
     <!-- Extension package dependencies. The ceiling is UmbraDesktopUmbracoMajorCeiling from
@@ -25,41 +22,45 @@
     <PackageVersion Include="Umbraco.Cms.Persistence.EFCore" Version="[$(UmbraDesktopUmbracoFloor),$(UmbraDesktopUmbracoMajorCeiling)]" />
     <PackageVersion Include="Umbraco.Cms.StaticAssets" Version="[$(UmbraDesktopUmbracoFloor),$(UmbraDesktopUmbracoMajorCeiling)]" />
     <PackageVersion Include="Umbraco.JsonSchema.Extensions" Version="0.*" />
-    <!-- What Umbraco.Cms.Api.Common requires at the floor (11.0.0 for 19.0.0-rc2),
+    <!-- What Umbraco.Cms.Api.Common requires at the floor (11.0.1 for 19.0.0),
          as a minimum: the host uses its types directly (Composing/OpenApiComposer.cs). Raise it with
          the floor. -->
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
     <!-- Build-time only: versioning and source-link -->
     <PackageVersion Include="MinVer" Version="7.0.0" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.301" />
-    <!-- EF Core at what Umbraco.Cms.Persistence.EFCore at the floor requires (11.0.0 for
-         19.0.0-rc2), for
+    <!-- EF Core at what Umbraco.Cms.Persistence.EFCore at the floor requires (11.0.1 for
+         19.0.0), for
          the Arcade's migrations here and its tests' SQLite below. Lower, and restore fails on a
          downgrade (NU1605); raise it with the floor. -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
     <!-- Test instance dependencies -->
-    <!-- "19.*-*" so the prereleases float: a plain "19.*" admits none of them. -->
+    <!-- "19.*-*" so prereleases float too: several of the packages below have no stable 19 yet. -->
     <PackageVersion Include="Umbraco.Cms" Version="19.*-*" />
     <PackageVersion Include="Microsoft.ICU.ICU4C.Runtime" Version="72.1.0.3" />
-    <!-- The starter kit has no rc2 (2026-11-27); its rc1 allows rc2. -->
+    <!-- The starter kit has no 19 release newer than rc1 (2026-12-10); its rc1 allows 19.0.0. -->
     <PackageVersion Include="Umbraco.TheStarterKit" Version="19.0.0-rc1" />
     <PackageVersion Include="uSync" Version="19.*-*" />
-    <PackageVersion Include="Umbraco.Community.AdvancedPermissions" Version="19.0.0-rc.1" />
+    <PackageVersion Include="Umbraco.Community.AdvancedPermissions" Version="19.0.0-rc.3" />
     <!-- Umbraco's commercial packages, present so the catalogue's commercial entries can actually
          be exercised locally. Unlicensed they run in trial mode, which is enough to register their
          backoffice extensions — which is all the catalogue resolves against. Deploy is the on-prem
          build, since the Cloud one is not installable here. -->
     <PackageVersion Include="Umbraco.Forms" Version="19.*-*" />
     <PackageVersion Include="Umbraco.Deploy.OnPrem" Version="19.*-*" />
-    <PackageVersion Include="Umbraco.Workflow" Version="19.*-*" />
     <PackageVersion Include="Umbraco.Commerce" Version="19.*-*" />
-    <PackageVersion Include="Umbraco.Engage" Version="19.*-*" />
+    <!-- Workflow and Engage pinned to their last release candidates rather than floating: their
+         19.0.0 is on NuGet without the 19.0.0 of packages it depends on (Umbraco.Analytics.UI for
+         both, Umbraco.Engage.StaticAssets for Engage), so it cannot restore (2026-12-10). Float them
+         again ("19.*-*") once those are out. -->
+    <PackageVersion Include="Umbraco.Workflow" Version="19.0.0-rc3" />
+    <PackageVersion Include="Umbraco.Engage" Version="19.0.0-rc2" />
     <PackageVersion Include="Umbraco.UIBuilder" Version="19.*-*" />
     <PackageVersion Include="Umbraco.Automate" Version="19.*-*" />
     <!-- Umbraco AI, pinned rather than floating. The desktop's AI integration
          (backoffice/src/desktop/ai/) needs the Copilot Workspace. On Umbraco 19 every AI package has
-         a 19.0.0-rc.1 and nothing newer (still so on 2026-11-27, with Umbraco at rc2; rc.1 allows
-         rc2), and the Copilot Workspace pins its own
+         a 19.0.0-rc.1 and nothing newer (still so on 2026-12-10, with Umbraco at 19.0.0; rc.1 allows
+         19.0.0), and the Copilot Workspace pins its own
          dependencies to exactly that version, so the set matches for now. On 18 the add-ons
          versioned independently of AI core; expect that again once 19 is stable.
          Agent and Agent.UI are here because Copilot.Workspace depends on neither in NuGet and yet
@@ -85,6 +86,6 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="NSubstitute" Version="5.3.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.9.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
   </ItemGroup>
 </Project>

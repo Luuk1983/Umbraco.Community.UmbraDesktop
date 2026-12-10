@@ -112,7 +112,7 @@ export class UmbraDesktopMediaFolderTreeRepository
    * @param item The item.
    * @returns True for a place.
    */
-  #isPlace = (item: UmbMediaTreeItemModel): boolean => isPlace(item, umbraDesktopMediaTypes.holdsItems(item.mediaType.unique));
+  #isPlace = (item: UmbMediaTreeItemModel): boolean => isPlace(item, umbraDesktopMediaTypes.holdsItems(typeOf(item)));
 
   /** Reads a type's insert options from the server, for the page's record of them. */
   #readAllowed: UmbraDesktopReadAllowed = async (type) => (await this.#api.allowedTypes(type, null)).data;
@@ -168,10 +168,18 @@ export class UmbraDesktopMediaFolderTreeRepository
    * @param items The items.
    */
   async #readTypes(items: ReadonlyArray<UmbMediaTreeItemModel>): Promise<void> {
-    const types = new Set(items.map((item) => item.mediaType.unique));
+    const types = new Set(items.map(typeOf));
     await Promise.all([...types].map((type) => umbraDesktopMediaTypes.allowedChildren(type, this.#readAllowed)));
   }
 }
+
+/**
+ * A tree item's media type, read as core's own tree item reads it: `contentType` first, the name
+ * Umbraco 19 moved it to, and `mediaType`, which 19 deprecates for removal in 20, only without it.
+ * @param item The tree item.
+ * @returns The key of its media type.
+ */
+const typeOf = (item: UmbMediaTreeItemModel): string => (item.contentType ?? item.mediaType).unique;
 
 /**
  * A search result as a tree item, mapped as core's media tree source maps its own. Its type goes in

@@ -135,7 +135,6 @@ jobs:
 
       # Every package is run even when one fails, so a run reports every package that broke at once.
       # `pnpm run build` rather than a bare tsc: it is tsc plus what tsc reads that the build generates.
-      # "^19.0.0-0" rather than "@19": while 19 is in prerelease, "@19" matches no version at all.
       - name: Type-check and test against the latest 19
         run: |
           failed=()
@@ -150,7 +149,7 @@ jobs:
             (
               cd "src/$package" &&
               pnpm install --frozen-lockfile &&
-              pnpm add --save-dev @umbraco-cms/backoffice@^19.0.0-0 @umbraco-ui/uui@2 &&
+              pnpm add --save-dev @umbraco-cms/backoffice@^19.0.0 @umbraco-ui/uui@2 &&
               echo "Backoffice $(node -p "require('./node_modules/@umbraco-cms/backoffice/package.json').version"), UUI $(node -p "require('./node_modules/@umbraco-ui/uui/package.json').version")" &&
               pnpm run build &&
               pnpm test

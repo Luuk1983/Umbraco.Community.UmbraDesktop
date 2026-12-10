@@ -131,6 +131,15 @@ describe('a place that is not a folder (#158)', () => {
     expect(shown.map((each) => each.mediaType.collection?.unique)).to.deep.equal([UMBRADESKTOP_DEFAULT_MEDIA_LIST_VIEW, 'list']);
   });
 
+  it('puts the badge on `contentType` too, which core’s tree item reads first on Umbraco 19', async () => {
+    // As core 19's tree source maps an item: one type object under both names.
+    const type: Item['mediaType'] = { unique: 'banjo', collection: null };
+    const item = { unique: 'banjo', hasChildren: false, contentType: type, mediaType: type };
+    const [shown] = await placesOf([item], async () => false, place);
+    expect(shown.contentType.collection?.unique).to.equal(UMBRADESKTOP_DEFAULT_MEDIA_LIST_VIEW);
+    expect(shown.mediaType.collection?.unique).to.equal(UMBRADESKTOP_DEFAULT_MEDIA_LIST_VIEW);
+  });
+
   it('leaves the usual setup as it was: only folders, when nothing else may hold items', async () => {
     const { page } = server([folder('a'), image('x'), image('y')]);
     const { search } = index([]);

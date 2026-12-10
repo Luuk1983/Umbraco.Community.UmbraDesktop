@@ -75,7 +75,7 @@ public sealed class MediaPlaceListViewService(
             return Fail(ordering.Status);
         }
 
-        // The overload with every parameter; the short one is obsolete and goes in 19. Every property,
+        // The overload with every parameter, the only one left in 19. Every property,
         // since the collection's columns read them. Templates are a document matter, which media
         // searches ignore.
         PagedModel<IMedia> children = await mediaSearchService.SearchChildrenAsync(
