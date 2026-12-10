@@ -120,10 +120,11 @@ export async function placesOf<T extends UmbraDesktopTreeItem>(
   isPlace: (item: T) => boolean,
 ): Promise<T[]> {
   return Promise.all(
-    children.filter(isPlace).map(async (item) => ({
-      ...item,
-      hasChildren: item.hasChildren && (await hasSubplace(item.unique)),
-      mediaType: isFolder(item) ? item.mediaType : { ...item.mediaType, collection: { unique: UMBRADESKTOP_DEFAULT_MEDIA_LIST_VIEW } },
-    })),
+    children.filter(isPlace).map(async (item) => {
+      const type = isFolder(item) ? item.mediaType : { ...item.mediaType, collection: { unique: UMBRADESKTOP_DEFAULT_MEDIA_LIST_VIEW } };
+      // Under both names: core 19's tree item draws the badge from `contentType` first, and maps an
+      // item with one type object under both, so a badge on `mediaType` alone never shows there.
+      return { ...item, hasChildren: item.hasChildren && (await hasSubplace(item.unique)), contentType: type, mediaType: type };
+    }),
   );
 }

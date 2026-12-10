@@ -9,23 +9,21 @@ sidebar_position: 1
 
 ## Prerequisites
 
-- Umbraco 19.0.0-rc2 or later
+- Umbraco 19.0.0 or later
 - .NET 11
 
 UmbraDesktop has a release line for each Umbraco major: 19.x for Umbraco 19, 18.x for Umbraco 18
-and 17.x for Umbraco 17. This guide is for 19.x, which is a prerelease while Umbraco 19 is.
+and 17.x for Umbraco 17. This guide is for 19.x.
 
 ## Install the package
 
 To install it on Umbraco 19, run:
 
 ```bash
-dotnet add package Umbraco.Community.UmbraDesktop --version "19.*-*"
+dotnet add package Umbraco.Community.UmbraDesktop
 ```
 
-The `-*` takes a prerelease too, which every 19.x release is for now. Without `--version`, NuGet
-picks the newest stable release, which is not a 19.x release yet, and the restore then fails on a
-version conflict with Umbraco 19.
+Without `--version`, NuGet picks the newest stable release, which is the 19.x line.
 
 To install it on Umbraco 18.1 or later instead, run:
 

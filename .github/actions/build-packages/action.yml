@@ -15,7 +15,7 @@ runs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
-        # The SDK is pinned in global.json: Umbraco 19 is .NET 11, still a release candidate.
+        # The SDK is pinned in global.json: Umbraco 19 needs .NET 11.
         global-json-file: global.json
 
     # pnpm before Node, because setup-node's pnpm cache asks pnpm where its store is. There is no

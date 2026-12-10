@@ -5,9 +5,8 @@ namespace Umbraco.Community.UmbraDesktop.Services.Arcade.Composing;
 
 /// <summary>Daily removal of beaten events nobody read within thirty days (§6).</summary>
 /// <remarks>
-/// Built on Umbraco's <see cref="RecurringBackgroundJobBase"/>, as Umbraco 18 recommends: it supplies
+/// Built on Umbraco's <see cref="RecurringBackgroundJobBase"/>, as Umbraco recommends: it supplies
 /// the delay, the back-off, the server roles and the events, and runs the job with the shutdown token.
-/// The token-less <c>RunJobAsync()</c> of the bare interface is obsolete in 18 and goes in 19.
 /// Default server roles, so on a load-balanced site only the scheduling server runs it.
 /// </remarks>
 /// <param name="store">The Arcade's store.</param>

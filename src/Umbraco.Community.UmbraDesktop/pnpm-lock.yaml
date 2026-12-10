@@ -22,8 +22,8 @@ importers:
         specifier: ^10.0.9
         version: 10.0.10
       '@umbraco-cms/backoffice':
-        specifier: 19.0.0-rc2
-        version: 19.0.0-rc2(@heximal/expressions@0.1.5)(@hey-api/openapi-ts@0.99.0(typescript@5.9.3))(@microsoft/signalr@10.0.11)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/extension-image@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-subscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-superscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-table@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-text-align@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-text-style@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extensions@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)(@tiptap/starter-kit@3.29.2)(@types/diff@7.0.2)(@umbraco-ui/uui@2.2.1)(diff@9.0.0)(dompurify@3.4.13)(element-internals-polyfill@3.0.2)(lit@3.3.3)(luxon@3.7.2)(marked@18.0.9)(monaco-editor@0.56.0)(rxjs@7.8.2)(uuid@14.0.1)
+        specifier: 19.0.0
+        version: 19.0.0(@heximal/expressions@0.1.5)(@hey-api/openapi-ts@0.99.0(typescript@5.9.3))(@microsoft/signalr@10.0.11)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/extension-image@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-subscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-superscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-table@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-text-align@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-text-style@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extensions@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)(@tiptap/starter-kit@3.29.2)(@types/diff@7.0.2)(@umbraco-ui/uui@2.2.1)(diff@9.0.0)(dompurify@3.4.13)(element-internals-polyfill@3.0.2)(lit@3.3.3)(luxon@3.7.2)(marked@18.0.9)(monaco-editor@0.56.0)(rxjs@7.8.2)(uuid@14.0.1)
       '@umbraco-ui/uui':
         specifier: 2.2.1
         version: 2.2.1
@@ -1096,34 +1096,34 @@ packages:
   '@types/yauzl@2.10.3':
     resolution: {integrity: sha512-oJoftv0LSuaDZE3Le4DbKX+KS9G36NzOeSap90UIK0yMA/NhKJhqlSGtNDORNRaIbQfzjXDrQa0ytJ6mNRGz/Q==}
 
-  '@umbraco-cms/backoffice@19.0.0-rc2':
-    resolution: {integrity: sha512-t3QnyhPQOCZC1wnwh0xqRvMFh+as4bE1pwePjyvtQ4JVB7wF34obEuCqwrpmHymnDrXURo+7cfA+3sQe3IJkJw==}
+  '@umbraco-cms/backoffice@19.0.0':
+    resolution: {integrity: sha512-Ay7xaxcoEnpAXpEv2OQtm1zlo19UwFL0jXTLPNE8kzLguCIKmGFTUG+cEPQkCLpIOFYke2XsNrXeVOQ8P+vwIA==}
     engines: {node: '>=24.13', npm: '>=11'}
     peerDependencies:
       '@heximal/expressions': '>=0.1.5 <1.0.0'
       '@hey-api/openapi-ts': '>=0.99.0 <1.0.0'
-      '@microsoft/signalr': ^10.0.0
-      '@tiptap/core': ^3.29.2
-      '@tiptap/extension-image': ^3.29.2
-      '@tiptap/extension-subscript': ^3.29.2
-      '@tiptap/extension-superscript': ^3.29.2
-      '@tiptap/extension-table': ^3.29.2
-      '@tiptap/extension-text-align': ^3.29.2
-      '@tiptap/extension-text-style': ^3.29.2
-      '@tiptap/extensions': ^3.29.2
-      '@tiptap/pm': ^3.29.2
-      '@tiptap/starter-kit': ^3.29.2
+      '@microsoft/signalr': ^11.0.0
+      '@tiptap/core': ^3.35.1
+      '@tiptap/extension-image': ^3.35.1
+      '@tiptap/extension-subscript': ^3.35.1
+      '@tiptap/extension-superscript': ^3.35.1
+      '@tiptap/extension-table': ^3.35.1
+      '@tiptap/extension-text-align': ^3.35.1
+      '@tiptap/extension-text-style': ^3.35.1
+      '@tiptap/extensions': ^3.35.1
+      '@tiptap/pm': ^3.35.1
+      '@tiptap/starter-kit': ^3.35.1
       '@types/diff': ^7.0.2
       '@umbraco-ui/uui': ^2.2.1
       diff: ^9.0.0
-      dompurify: ^3.4.12
+      dompurify: ^3.5.0
       element-internals-polyfill: ^3.0.2
       lit: ^3.3.1
       luxon: ^3.7.2
-      marked: ^18.0.2
+      marked: ^18.3.0
       monaco-editor: '>=0.55.1 <1.0.0'
       rxjs: ^7.8.2
-      uuid: ^14.0.0
+      uuid: ^14.0.3
 
   '@umbraco-ui/uui@2.2.1':
     resolution: {integrity: sha512-quYaS0TPSwQ0DCle+JkeN2rAU2ukCnUEpZNpGIFDY9Min9VCj/uiqmvoPCp7AI2+vk2stmfd77n7pDtgXM+Www==}
@@ -3775,7 +3775,7 @@ snapshots:
       '@types/node': 26.1.1
     optional: true
 
-  '@umbraco-cms/backoffice@19.0.0-rc2(@heximal/expressions@0.1.5)(@hey-api/openapi-ts@0.99.0(typescript@5.9.3))(@microsoft/signalr@10.0.11)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/extension-image@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-subscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-superscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-table@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-text-align@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-text-style@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extensions@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)(@tiptap/starter-kit@3.29.2)(@types/diff@7.0.2)(@umbraco-ui/uui@2.2.1)(diff@9.0.0)(dompurify@3.4.13)(element-internals-polyfill@3.0.2)(lit@3.3.3)(luxon@3.7.2)(marked@18.0.9)(monaco-editor@0.56.0)(rxjs@7.8.2)(uuid@14.0.1)':
+  '@umbraco-cms/backoffice@19.0.0(@heximal/expressions@0.1.5)(@hey-api/openapi-ts@0.99.0(typescript@5.9.3))(@microsoft/signalr@10.0.11)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/extension-image@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-subscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-superscript@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-table@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/extension-text-align@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extension-text-style@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2)))(@tiptap/extensions@3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)(@tiptap/starter-kit@3.29.2)(@types/diff@7.0.2)(@umbraco-ui/uui@2.2.1)(diff@9.0.0)(dompurify@3.4.13)(element-internals-polyfill@3.0.2)(lit@3.3.3)(luxon@3.7.2)(marked@18.0.9)(monaco-editor@0.56.0)(rxjs@7.8.2)(uuid@14.0.1)':
     dependencies:
       '@heximal/expressions': 0.1.5
       '@hey-api/openapi-ts': 0.99.0(typescript@5.9.3)

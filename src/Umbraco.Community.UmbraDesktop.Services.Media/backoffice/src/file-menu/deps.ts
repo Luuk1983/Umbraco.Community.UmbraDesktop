@@ -71,8 +71,8 @@ export const THUMBNAIL_PX = 320;
 
 /**
  * Thumbnails through Umbraco's imaging repository, which caches them and batches the request.
- * `requestResizedItems` rather than `requestThumbnailUrls`, which the 17.5 typings mark deprecated
- * for removal in 18. The server answers only for the items this user can see, and leaves out the
+ * `requestResizedItems`, the repository's one request since `requestThumbnailUrls` was removed.
+ * The server answers only for the items this user can see, and leaves out the
  * deleted and trashed, which is what lets Open drop them.
  * @param host The element asking.
  * @returns The thumbnail resolver.
