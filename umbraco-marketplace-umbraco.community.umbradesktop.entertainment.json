@@ -56,6 +56,11 @@
       "PackageId": "Umbraco.Community.UmbraDesktop.Accessories",
       "GroupTitle": "Optional add-ons",
       "Description": "Notepad, Paint, Sticky Notes, Calculator, Disk Cleanup and the rest of Windows' Accessories for the desktop. Independent of this package: install either, both or neither."
+    },
+    {
+      "PackageId": "Umbraco.Community.UmbraDesktop.Media",
+      "GroupTitle": "Optional add-ons",
+      "Description": "The Media Manager and the Image Editor for the desktop. Independent of this package: install either, both or neither."
     }
   ],
   "Screenshots": [
