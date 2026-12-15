@@ -51,11 +51,14 @@ export interface ArcadeHarnessOptions {
  *
  * Shared by the hub's tests and the pieces' tests, which is why it lives in `shared/`.
  * @param options What the fakes answer.
- * @returns The wrapper to mount the element under, the recorded calls, and the states behind the
+ * @returns The wrapper to mount the element under, the recorded calls, what each confirm was opened
+ *   with, and the states behind the
  *   fake's observables (games, profile, theme, hub request, scores changed), so a test can change them mid-test.
  */
 export async function arcadeHarness(options: ArcadeHarnessOptions = {}) {
   const calls: string[] = [];
+  /** What every confirm was opened with, in order, so a test can check what it showed. */
+  const confirms: Array<{ headline: string; content: unknown }> = [];
   const wrapper = document.createElement('umbradesktop-arcade-test-wrapper') as UmbraDesktopArcadeTestWrapper;
   document.body.append(wrapper);
   after(() => wrapper.remove());
@@ -117,8 +120,9 @@ export async function arcadeHarness(options: ArcadeHarnessOptions = {}) {
   } as never);
   wrapper.provideContext(UMB_MODAL_MANAGER_CONTEXT, {
     getHostElement: () => wrapper,
-    open: (_host: unknown, _token: unknown, args: { data: { headline: string } }) => {
+    open: (_host: unknown, _token: unknown, args: { data: { headline: string; content: unknown } }) => {
       calls.push(`confirm:${args.data.headline}`);
+      confirms.push(args.data);
       return { onSubmit: () => (options.confirmAnswer === 'cancel' ? Promise.reject(new Error('cancelled')) : Promise.resolve()) };
     },
   } as never);
@@ -129,5 +133,5 @@ export async function arcadeHarness(options: ArcadeHarnessOptions = {}) {
     } as never);
   }
   await wrapper.updateComplete;
-  return { wrapper, calls, games, profile, theme, request, scoresChanged };
+  return { wrapper, calls, confirms, games, profile, theme, request, scoresChanged };
 }

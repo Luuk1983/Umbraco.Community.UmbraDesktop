@@ -60,6 +60,7 @@ import type { UmbraDesktopThemeMetrics } from './theme/types';
 import type { UmbraDesktopKeepVisible } from './window-model';
 import type { UmbraDesktopServerStatePatch } from './window-model';
 import type { UmbraDesktopWorkspaceSubject } from './dirty-watcher';
+import { html } from '@umbraco-cms/backoffice/external/lit';
 import { UmbContextBase } from '@umbraco-cms/backoffice/class-api';
 import { UMB_DISCARD_CHANGES_MODAL, umbConfirmModal, umbOpenModal } from '@umbraco-cms/backoffice/modal';
 import { UmbArrayState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
@@ -1303,7 +1304,9 @@ export class UmbraDesktopWindowManagerContext extends UmbContextBase {
     try {
       await umbConfirmModal(this, {
         headline: this.#localize.term('umbraDesktop_stopWorkHeadline'),
-        content: w.dirty ? `${body} ${this.#localize.term('umbraDesktop_stopWorkUnsaved')}` : body,
+        // A template, not the string: core's confirm renders string content as HTML, and the caption
+        // is an app's, which can carry names somebody else chose (a transfer names its items).
+        content: html`${w.dirty ? `${body} ${this.#localize.term('umbraDesktop_stopWorkUnsaved')}` : body}`,
         confirmLabel: this.#localize.term('umbraDesktop_stopWorkConfirm'),
         color: 'danger',
       });

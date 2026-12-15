@@ -148,9 +148,13 @@ export class UmbraDesktopHealthOverviewElement extends UmbLitElement {
     return widths.some((width) => width === 0) ? 0 : Math.min(...widths);
   }
 
-  /** The rows the person has ticked; every row to begin with. */
+  /**
+   * The rows the person has ticked; every row but orphaned files to begin with. Those are deleted for
+   * good, with no recycle bin, and a file no media item owns can still be in use (a page's upload
+   * field or a form's attachment is stored the same way), so deleting them is chosen, never the default.
+   */
   @state()
-  private _ticked = new Set<HealthKind>(HEALTH_KINDS);
+  private _ticked = new Set<HealthKind>(HEALTH_KINDS.filter((kind) => kind !== 'orphaned'));
 
   /** Whether the window is wide enough for cards, measured; reflected as `wide` for the CSS. */
   @state()
