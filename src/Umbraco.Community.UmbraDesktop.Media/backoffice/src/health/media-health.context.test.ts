@@ -341,6 +341,22 @@ describe('the Media Health context', () => {
     expect(subject.getState().phase).to.deep.equal({ kind: 'failed', message: 'Lost' });
   });
 
+  /**
+   * A check reads the whole library, so the server refuses it to anyone a media start node keeps to
+   * part of it. The window says so rather than inviting a check that cannot run, or calling a
+   * refusal a failure.
+   */
+  it('says the library is out of reach when the server refuses the status or a check', async () => {
+    const refusing = server();
+    refusing.client.status = async () => (refusing.calls.push('status'), { error: 'denied' });
+    refusing.client.check = async () => (refusing.calls.push('check'), { error: 'denied' });
+    const { subject } = context(refusing);
+    await subject.sync();
+    expect(subject.getState().phase).to.deep.equal({ kind: 'denied' });
+    await subject.check();
+    expect(subject.getState().phase).to.deep.equal({ kind: 'denied' });
+  });
+
   it('syncs once per desktop: a second window asks the server nothing more', async () => {
     const { subject, api } = context();
     await subject.sync();

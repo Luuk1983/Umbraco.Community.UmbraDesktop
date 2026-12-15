@@ -21,7 +21,9 @@ namespace Umbraco.Community.UmbraDesktop.Media.Health.Api;
 /// <remarks>
 /// <para>
 /// <b>Who may use it.</b> Anyone with the Media section, which is who can open the window at all:
-/// Umbraco's own policy for the section, on the controller. Deleting files from disk is for
+/// Umbraco's own policy for the section, on the controller. And only someone who may see the whole
+/// library, which <see cref="MediaRootAccessFilter"/> checks: a check reads every item, so its result
+/// is no business of a user kept to one folder by a media start node. Deleting files from disk is for
 /// administrators, as deleting anything for good is; that action adds Umbraco's admin policy, which
 /// answers 403 rather than hiding the action, so the window can grey the button and say why. Keeping
 /// and stopping a keep are for anyone with the section: one person reviews for the team, and a
@@ -47,6 +49,7 @@ namespace Umbraco.Community.UmbraDesktop.Media.Health.Api;
 [MapToApi(OpenApiComposer.DocumentName)]
 [ApiExplorerSettings(GroupName = "UmbraDesktop")]
 [Authorize(Policy = AuthorizationPolicies.SectionAccessMedia)]
+[TypeFilter(typeof(MediaRootAccessFilter))]
 public class MediaHealthController(MediaHealthStore store, MediaKeepStore keeps, MediaHealthRunner runner, IMediaLibraryReader library, IMediaOrphanDeleter deleter, IMediaCounter counter, IImageUrlGenerator images, IBackOfficeSecurityAccessor securityAccessor)
     : ManagementApiControllerBase
 {

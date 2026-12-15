@@ -1,6 +1,7 @@
 import type { UmbControllerBase } from '@umbraco-cms/backoffice/class-api';
 import { UmbContextToken } from '@umbraco-cms/backoffice/context-api';
 import type { UmbContextMinimal } from '@umbraco-cms/backoffice/context-api';
+import { html } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLocalizationController } from '@umbraco-cms/backoffice/localization-api';
 import { UMB_MEDIA_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/media';
 import { UMB_NOTIFICATION_CONTEXT } from '@umbraco-cms/backoffice/notification';
@@ -73,10 +74,12 @@ export async function runFileTool(host: UmbControllerBase, tool: UmbraDesktopFil
     case 'replaceFile':
       await replaceFromWorkspace(item, {
         hasUnsavedChanges: () => workspace.getHasUnpersistedChanges(),
+        // The sentence goes in as a template: core's confirm renders string content as HTML, and it
+        // carries the item's name, which is whatever an editor typed.
         askToSaveFirst: (name) =>
           umbConfirmModal(host, {
             headline: words('replaceSaveFirstHeadline'),
-            content: words('replaceSaveFirst', name),
+            content: html`${words('replaceSaveFirst', name)}`,
             confirmLabel: words('replaceSaveFirstConfirm'),
           }).then(
             () => true,
