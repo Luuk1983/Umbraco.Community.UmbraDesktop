@@ -66,7 +66,12 @@ export type UmbraDesktopMediaHealthStep = 'usage' | 'disk' | 'loading';
 export type UmbraDesktopMediaHealthPhase =
   | { kind: 'idle' }
   | { kind: 'running'; step: UmbraDesktopMediaHealthStep; scanned: number; total: number }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; message: string }
+  /**
+   * The server refused: a check reads the whole library, so it is for people who may see all of it,
+   * and a media start node keeps this person to part of it. Not a failure, and nothing to retry.
+   */
+  | { kind: 'denied' };
 
 /**
  * Where a Clean up is, and once done, what came of it (design §16.3, mock scene 4b). It reports what
@@ -464,6 +469,7 @@ export class UmbraDesktopMediaHealthContext extends UmbContextBase {
     if (this.#synced || this.#running) return;
     this.#synced = true;
     const status = await this.#client.status();
+    if (status.error === 'denied') return this.#phase({ kind: 'denied' });
     if (!status.data) return;
     if (status.data.running) {
       this.#running ??= this.#follow(status.data).finally(() => (this.#running = undefined));
@@ -524,6 +530,7 @@ export class UmbraDesktopMediaHealthContext extends UmbContextBase {
   async #check(): Promise<void> {
     this.#patch({ phase: { kind: 'running', step: 'usage', scanned: 0, total: 0 }, cleanup: undefined });
     const started = await this.#client.check();
+    if (started.error === 'denied') return this.#phase({ kind: 'denied' });
     if (!started.data) return this.#phase({ kind: 'failed', message: started.error ?? 'failed' });
     await this.#follow(started.data);
   }

@@ -1,4 +1,5 @@
 import type { UmbControllerHost } from '@umbraco-cms/backoffice/controller-api';
+import { html } from '@umbraco-cms/backoffice/external/lit';
 import { UmbId } from '@umbraco-cms/backoffice/id';
 import { UmbLocalizationController } from '@umbraco-cms/backoffice/localization-api';
 import { UmbMediaDetailRepository } from '@umbraco-cms/backoffice/media';
@@ -133,10 +134,12 @@ export function createOverwriteQuestion(host: UmbControllerHost): OverwriteQuest
     try {
       await umbConfirmModal(host, {
         headline: term('overwriteHeadline', `Overwrite ${name}?`),
-        content: term(
+        // A template, not the string: core's confirm renders string content as HTML, and this
+        // sentence carries the item's name, which is whatever an editor typed.
+        content: html`${term(
           'overwriteQuestion',
           `${name} was changed in the media library after you opened it. Overwrite it with your version?`,
-        ),
+        )}`,
         color: 'danger',
         confirmLabel: term('overwriteConfirm', 'Overwrite'),
       });
