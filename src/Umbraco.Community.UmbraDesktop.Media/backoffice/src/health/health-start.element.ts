@@ -64,9 +64,14 @@ export class UmbraDesktopHealthStartElement extends UmbLitElement {
     return this.phase.kind === 'running' ? this.#renderChecking(this.phase) : this.#renderInvitation();
   }
 
-  /** Before a check, or after one failed: what a check does, and the one button. */
+  /**
+   * Before a check, or after one failed: what a check does, and the one button. When the server
+   * refused, because a media start node keeps this person to part of the library, the button stays
+   * greyed with the reason, so the window says what it is for and why it is shut.
+   */
   #renderInvitation() {
     const failed = this.phase.kind === 'failed' ? this.phase.message : undefined;
+    const denied = this.phase.kind === 'denied';
     return html`<div class="invite">
       <umbradesktop-health-ring empty><span class="ask">?</span></umbradesktop-health-ring>
       <h2>${this.#words('healthAsk')}</h2>
@@ -80,7 +85,8 @@ export class UmbraDesktopHealthStartElement extends UmbLitElement {
         )}
       </div>
       ${failed ? html`<p class="failed">${this.#words('healthFailed', failed)}</p>` : nothing}
-      <uui-button look="primary" size="l" label=${this.#words('healthCheck')} @click=${this.#check}></uui-button>
+      ${denied ? html`<p class="failed">${this.#words('healthNeedsWholeLibrary')}</p>` : nothing}
+      <uui-button look="primary" size="l" label=${this.#words('healthCheck')} ?disabled=${denied} @click=${this.#check}></uui-button>
       ${this.mediaCount === undefined ? nothing : html`<small class="muted">${this.#words('healthStartNote', this.#number(this.mediaCount))}</small>`}
     </div>`;
   }

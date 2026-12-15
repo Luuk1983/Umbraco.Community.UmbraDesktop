@@ -14,6 +14,9 @@ list and act on part of it, or go through it one at a time beside the list. To m
 wanted, for everyone, keep it. It is in the launcher's **Media** group, after **Image Editor**, for
 everyone who may use the Media section.
 
+A check reads the whole library, so it needs access to all of it. If a media start node keeps you to
+part of the library, the window says so and **Check my media library** stays greyed.
+
 ## Check the library
 
 Nothing is measured until you ask. Opening the window starts nothing heavy: it shows the last check,
@@ -193,8 +196,11 @@ To overrule a keep, stop keeping it: the thing comes back to its list at once.
 
 ## Clean up
 
-Every kind is ticked to begin with. Clean up deals with the ticked kinds only, never with anything
-kept, and each says what happens to it:
+**Unused items** and **Oversized images** are ticked to begin with. **Orphaned files** are not: they
+are deleted for good, and a file no media item owns can still be in use, because a page's upload
+field and a form's attachments are stored the same way. Tick them only when you know the files can
+go. Clean up deals with the ticked kinds only, never with anything kept, and each says what happens
+to it:
 
 - **Unused items** go to the recycle bin, so they can come back.
 - **Orphaned files** are deleted for good. Each file is checked again at the moment of deleting, and a
