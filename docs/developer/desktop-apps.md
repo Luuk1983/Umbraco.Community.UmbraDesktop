@@ -1089,6 +1089,15 @@ and the reason to reach for `conditions` only when you mean it.
 own, no theme mirroring and no reload-in-place on this path, because all four exist to manage a
 booting second backoffice inside an iframe and there is not one here. Your element is the body.
 
+**Core's confirm dialog renders string content as HTML.** `umbConfirmModal` with a string `content`
+puts it through `localize.htmlString`, which escapes only the arguments handed to it separately. So
+a sentence you fill in yourself, with `localize.term('#key', name)` or a template literal, is parsed
+as markup, and a media item, folder or player named `<img src=x onerror=...>` runs as script in the
+session of whoever opens the dialog. Pass a template instead:
+`content: html\`${this.localize.htmlString('#key', name)}\`` for a core term, which keeps its
+markup and escapes the name, or `content: html\`${sentence}\`` for a sentence of your own. Five
+dialogs in this repository's own add-ons had it the wrong way round.
+
 ---
 
 ## 9. Tray items: an icon beside the clock

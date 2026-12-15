@@ -18,6 +18,9 @@ import { UMBRADESKTOP_MEDIA_CLEANUP_SHOW_EVENT, printHealthLocation } from '../h
 import { UMBRADESKTOP_MEDIA_HEALTH_CONTEXT } from '../health/media-health.context.js';
 import { UMB_ACTION_EVENT_CONTEXT } from '@umbraco-cms/backoffice/action';
 import { UmbEntityUpdatedEvent } from '@umbraco-cms/backoffice/entity-action';
+import { UMB_MODAL_MANAGER_CONTEXT } from '@umbraco-cms/backoffice/modal';
+import { umbLocalizationManager } from '@umbraco-cms/backoffice/localization-api';
+import { HOSTILE_NAME, expectNameShownAsText } from '../shared/confirm-content.test-helper.js';
 
 const FOLDER = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
 const IMAGE = '11111111-2222-3333-4444-555555555555';
@@ -1297,6 +1300,32 @@ describe('the clipboard in a manager window', () => {
     press(link, { key: 'Delete' });
     await settle();
     expect([asked, trashed]).to.deep.equal([[`asked about ${TREE_FOLDER}`, `asked about ${TREE_FOLDER}`], [TREE_FOLDER]]);
+  });
+
+  /**
+   * The question itself, not a stand-in: core's confirm renders string content as HTML, and a folder
+   * name is whatever the editor who made it typed, so the name must reach the dialog as text.
+   */
+  it('shows the folder’s name as text in its own Delete question, never as markup', async () => {
+    // Core's own English term, which a bare test page does not load: without it the question is its
+    // key and carries no name at all.
+    umbLocalizationManager.registerLocalization({
+      $code: 'en',
+      $dir: 'ltr',
+      defaultdialogs_confirmTrash: (name: string) => `Are you sure you want to move <strong>${name}</strong> to the Recycle Bin?`,
+    } as never);
+    const { manager } = await mounted();
+    const asked: Array<{ content: unknown }> = [];
+    new UmbContextProvider(manager.parentElement!, UMB_MODAL_MANAGER_CONTEXT, {
+      getHostElement: () => manager.parentElement!,
+      open: (_host: unknown, _token: unknown, args: { data: { content: unknown } }) => {
+        asked.push(args.data);
+        return { onSubmit: () => Promise.reject(new Error('cancelled')) };
+      },
+    } as never).hostConnected();
+    expect(await manager.confirmTrash(HOSTILE_NAME)).to.equal(false);
+    expect(asked.length).to.equal(1);
+    expectNameShownAsText(asked[0].content, HOSTILE_NAME);
   });
 
   it('leaves the view’s selection alone for the other keys pressed in the tree', async () => {

@@ -162,13 +162,17 @@ export class UmbraDesktopArcadeGamePageElement extends UmbLitElement {
 
   /**
    * Ask before something destructive.
+   *
+   * The content goes to the dialog as a template, never as a string: core's confirm renders string
+   * content as HTML, and these sentences carry a player's display name, which is whatever that player
+   * typed. A name like `<svg onload=...>` would otherwise run in the moderator's session.
    * @param headline The question.
-   * @param content What it will do.
+   * @param content What it will do, as plain text.
    * @param confirmLabel The button.
    * @returns Whether they confirmed; a cancelled modal rejects, which is a no.
    */
   #confirm(headline: string, content: string, confirmLabel: string): Promise<boolean> {
-    return umbConfirmModal(this, { headline, content, color: 'danger', confirmLabel }).then(
+    return umbConfirmModal(this, { headline, content: html`${content}`, color: 'danger', confirmLabel }).then(
       () => true,
       () => false,
     );

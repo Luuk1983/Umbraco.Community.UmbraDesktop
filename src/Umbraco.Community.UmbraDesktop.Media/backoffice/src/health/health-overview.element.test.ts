@@ -74,17 +74,23 @@ describe('the Media Health overview', () => {
     expect(text(), 'just in use: the rest of the bar is what is not fine').to.not.contain('in use and fine');
   });
 
-  it('ticks the three rows, and Clean up says what the ticked rows free', async () => {
+  /**
+   * Orphaned files start unticked. They are deleted for good, with no recycle bin, and a file no
+   * media item owns can still be in use: a page's upload field or a form's attachment is stored the
+   * same way. So deleting them is something an administrator chooses, never the default.
+   */
+  it('ticks unused and oversized, leaves orphaned for the person to choose, and says what the ticked rows free', async () => {
     const { box, cleanUp, checked } = await overview();
-    const all = new Set<HealthKind>(['unused', 'orphaned', 'oversized']);
-    expect(['unused', 'orphaned', 'oversized'].map((kind) => box(kind as HealthKind).checked)).to.deep.equal([true, true, true]);
-    expect(cleanUp().getAttribute('label')).to.equal(`Clean up about ${formatBytes(cleanupOf(checked.lists, all, true).bytes)}`);
+    const ticked = new Set<HealthKind>(['unused', 'oversized']);
+    expect(['unused', 'orphaned', 'oversized'].map((kind) => box(kind as HealthKind).checked)).to.deep.equal([true, false, true]);
+    expect(box('orphaned').disabled, 'an administrator can still tick it').to.equal(false);
+    expect(cleanUp().getAttribute('label')).to.equal(`Clean up about ${formatBytes(cleanupOf(checked.lists, ticked, true).bytes)}`);
   });
 
   it('lowers Clean up by exactly the unused row when it is unticked', async () => {
     const { element, box, cleanUp, checked } = await overview();
-    const all = cleanupOf(checked.lists, new Set<HealthKind>(['unused', 'orphaned', 'oversized']), true).bytes;
-    const without = cleanupOf(checked.lists, new Set<HealthKind>(['orphaned', 'oversized']), true).bytes;
+    const all = cleanupOf(checked.lists, new Set<HealthKind>(['unused', 'oversized']), true).bytes;
+    const without = cleanupOf(checked.lists, new Set<HealthKind>(['oversized']), true).bytes;
     box('unused').click();
     await tick();
     await element.updateComplete;
@@ -96,6 +102,7 @@ describe('the Media Health overview', () => {
     const { element, box, cleanUp } = await overview();
     const asked: HealthKind[][] = [];
     element.addEventListener('health-cleanup', (event) => asked.push((event as CustomEvent<{ kinds: HealthKind[] }>).detail.kinds));
+    box('orphaned').click();
     box('oversized').click();
     await tick();
     await element.updateComplete;
@@ -106,7 +113,7 @@ describe('the Media Health overview', () => {
 
   it('disables Clean up, visibly, when nothing is ticked', async () => {
     const { element, box, cleanUp } = await overview();
-    for (const kind of ['unused', 'orphaned', 'oversized'] as const) box(kind).click();
+    for (const kind of ['unused', 'oversized'] as const) box(kind).click();
     await tick();
     await element.updateComplete;
     expect(cleanUp().disabled).to.equal(true);

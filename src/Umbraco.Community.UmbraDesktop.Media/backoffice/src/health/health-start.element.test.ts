@@ -40,6 +40,17 @@ describe('No check yet', () => {
     expect(text()).to.contain('Images over 2 MB');
   });
 
+  /**
+   * Someone a media start node keeps to part of the library may not check it; the server refuses.
+   * The button stays, greyed, with the reason beside it, rather than vanishing or failing on a click.
+   */
+  it('says the check needs the whole library, and greys the button, when the server refuses', async () => {
+    const { element, text } = await start({ kind: 'denied' }, undefined);
+    expect(text()).to.contain('Checking the media library needs access to all of it. Ask an administrator if you need it.');
+    const button = element.shadowRoot!.querySelector<HTMLElement & { disabled: boolean }>('uui-button[label="Check my media library"]')!;
+    expect(button.disabled).to.equal(true);
+  });
+
   it('says why a check failed', async () => {
     const { text } = await start({ kind: 'failed', message: 'Boom' }, 3);
     expect(text()).to.contain('The check did not finish: Boom');

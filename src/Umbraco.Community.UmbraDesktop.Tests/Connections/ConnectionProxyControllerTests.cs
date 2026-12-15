@@ -59,6 +59,17 @@ public class ConnectionProxyControllerTests
         return (controller, handler);
     }
 
+    /// <summary>A remote's 200 answer carrying exactly the content type it claims.</summary>
+    /// <param name="body">The body.</param>
+    /// <param name="contentType">The content type, parameters and all.</param>
+    /// <returns>The answer.</returns>
+    private static HttpResponseMessage Answer(string body, string contentType)
+    {
+        var content = new StringContent(body);
+        content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
     /// <summary>Runs a result against a fresh response and reads back what it wrote.</summary>
     /// <param name="controller">The controller whose context to use.</param>
     /// <param name="result">The result to execute.</param>
@@ -119,6 +130,62 @@ public class ConnectionProxyControllerTests
         var (_, _, _, cacheControl) = await Execute(controller, await controller.Get(Connection.Id, "umbraco/management/api/v1/language", CancellationToken.None));
 
         Assert.Equal("no-store", cacheControl);
+    }
+
+    /// <summary>
+    /// A remote that answers with a page instead of data must not get that page shown at this
+    /// instance's address. The proxy URL is on the backoffice's own origin, so HTML or SVG written back
+    /// as such would run as this instance, with the visitor's session, if anyone were sent to it. A
+    /// connected instance is somebody else's server, and it may be compromised.
+    /// </summary>
+    /// <param name="contentType">What the remote claims to send.</param>
+    [Theory]
+    [InlineData("text/html; charset=utf-8")]
+    [InlineData("image/svg+xml")]
+    [InlineData("application/xhtml+xml")]
+    [InlineData("text/xml")]
+    [InlineData("application/javascript")]
+    public async Task Get_RemoteDocument_IsSentAsADownload(string contentType)
+    {
+        var (controller, _) = Create(_ => Answer("<script>alert(1)</script>", contentType));
+
+        var result = await controller.Get(Connection.Id, "umbraco/management/api/v1/x", CancellationToken.None);
+        var (_, written, _, _) = await Execute(controller, result);
+
+        Assert.Equal("application/octet-stream", written);
+        Assert.Equal("attachment", controller.HttpContext.Response.Headers.ContentDisposition.ToString());
+    }
+
+    /// <summary>What the management API really answers with is written back as it was.</summary>
+    /// <param name="contentType">A content type the API uses.</param>
+    [Theory]
+    [InlineData("application/json; charset=utf-8")]
+    [InlineData("application/problem+json")]
+    [InlineData("text/plain; charset=utf-8")]
+    public async Task Get_ApiAnswer_KeepsItsContentType(string contentType)
+    {
+        var (controller, _) = Create(_ => Answer("{}", contentType));
+
+        var (_, written, _, _) = await Execute(controller, await controller.Get(Connection.Id, "umbraco/management/api/v1/language", CancellationToken.None));
+
+        Assert.Equal(contentType, written);
+    }
+
+    /// <summary>
+    /// Every proxied answer also tells the browser not to guess its type and not to run anything in
+    /// it, so even a type this proxy lets through cannot become a page at this instance's address.
+    /// Neither header changes anything for the frame's own fetch calls, which never render a response.
+    /// </summary>
+    [Fact]
+    public async Task Get_EveryAnswer_IsInert()
+    {
+        var (controller, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });
+
+        await Execute(controller, await controller.Get(Connection.Id, "umbraco/management/api/v1/language", CancellationToken.None));
+
+        var headers = controller.HttpContext.Response.Headers;
+        Assert.Equal("nosniff", headers.XContentTypeOptions.ToString());
+        Assert.Equal("sandbox; default-src 'none'", headers.ContentSecurityPolicy.ToString());
     }
 
     /// <summary>An id with no connection behind it is a 404, and nothing is sent anywhere.</summary>

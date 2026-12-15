@@ -104,6 +104,11 @@ from a script, and it found three bugs in Sticky Notes that every test had passe
   takes every same-origin link click at the window, through shadow roots, and pushes the address
   itself, which navigates the whole backoffice away from the desktop. Help's in-app links hit this;
   see the Help design doc §10.
+- **A confirm dialog's content is a template, never a filled-in string.** Core's `umbConfirmModal`
+  renders string `content` as HTML and escapes only arguments passed to `htmlString` separately, so
+  a name filled in first runs as markup in the viewer's session. Use
+  `` html`${this.localize.htmlString('#key', name)}` `` or `` html`${sentence}` ``. See
+  `docs/developer/desktop-apps.md` §8.
 - **A theme may restyle, never remove.** Same for any chrome change: an affordance that disappears
   under one theme is a bug, not a style.
 
