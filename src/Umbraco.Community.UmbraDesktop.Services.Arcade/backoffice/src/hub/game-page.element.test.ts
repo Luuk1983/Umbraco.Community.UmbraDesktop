@@ -5,6 +5,7 @@ import '@umbraco-cms/backoffice/components';
 import type { ArcadeBoard, ArcadeBoardEntry } from '../api/arcade-api.js';
 import en from '../localization/en.js';
 import nl from '../localization/nl.js';
+import { HOSTILE_NAME, expectNameShownAsText } from '../shared/confirm-content.test-helper.js';
 import { arcadeHarness } from '../shared/harness.test-helper.js';
 import './game-page.element.js';
 
@@ -194,6 +195,23 @@ it('removes a score after confirming, and reloads the board', async () => {
   expect(calls).to.include('confirm:Remove this score?');
   expect(calls).to.include('removeScore:Pkg.Sol.Game:draw-1:k-Bram Jansen');
   await waitUntil(() => calls.filter((c) => c.startsWith('getBoard')).length === 2, 'reloaded');
+});
+
+/**
+ * A display name is whatever the player typed, and the moderator is the one person sure to read it in
+ * a dialog: an odd name is what gets a score removed. Core's confirm renders string content as HTML,
+ * so a name filled into the question would run as markup in the moderator's session.
+ */
+it('shows the player’s name as text in the moderator’s questions, never as markup', async () => {
+  const rows = [...top.slice(0, 3), e(4, HOSTILE_NAME, 2870), top[4]];
+  const { root, calls, confirms } = await page({ board: board({ canModerate: true, top: rows }) });
+  for (const action of ['remove', 'reset-name']) {
+    const asked = confirms.length;
+    root.querySelector(`.list .lr[data-rank="4"] [data-action="${action}"]`)!.dispatchEvent(new CustomEvent('click-label'));
+    await waitUntil(() => confirms.length > asked, `${action} asked`);
+    expectNameShownAsText(confirms[confirms.length - 1].content, HOSTILE_NAME);
+  }
+  await waitUntil(() => calls.includes(`resetName:k-${HOSTILE_NAME}`), JSON.stringify(calls));
 });
 
 it('keeps the list on show while it reloads after a moderation, rather than flashing the loader', async () => {

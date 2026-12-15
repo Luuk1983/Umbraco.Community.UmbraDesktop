@@ -782,10 +782,17 @@ describe('solitaire element: keeping things', () => {
     await new Promise((r) => setTimeout(r, 60));
     expect(readout(el, 'time'), 'the clock waits for the first move').to.equal('0:00');
     doubleClick(el, '1S');
-    await waitUntil(() => readout(el, 'score') === '8', 'ten seconds cost two points');
-    expect(readout(el, 'time')).to.not.equal('0:00');
+    // Each tick is a second, five milliseconds apart here, so the score reads 8 for only ten ticks
+    // before the next penalty. Polling the readout for '8' missed that window on busy CI machines
+    // and then waited for a score that had already gone by. One saved tick holds the score and the
+    // clock together, so the rule is checked against a pair that always agrees.
+    const savedTicks = () => new SavedGameStore(() => storage).claim()?.saved.elapsedSeconds ?? 0;
+    await waitUntil(() => savedTicks() >= 10, 'ten seconds passed');
     const saved = new SavedGameStore(() => storage).claim()!;
     expect(saved.saved.elapsedSeconds, 'each tick is saved').to.be.greaterThan(9);
+    expect(saved.saved.game.score, 'ten seconds cost two points').to.equal(Math.max(0, 10 - 2 * Math.floor(saved.saved.elapsedSeconds / 10)));
+    await waitUntil(() => Number(readout(el, 'score')) < 10, 'the readout shows the penalty');
+    expect(readout(el, 'time')).to.not.equal('0:00');
   });
 
   it('stops the clock at the win', async () => {

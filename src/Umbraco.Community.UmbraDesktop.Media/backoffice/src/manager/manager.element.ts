@@ -163,6 +163,10 @@ export class UmbraDesktopMediaManagerElement extends UmbLitElement {
   /**
    * Ask before moving a tree folder to the recycle bin with Delete, in core's own words, as core's
    * Trash action asks. A property so a test can answer for the person.
+   *
+   * The name goes in through `htmlString`, which escapes it, inside a template, exactly as core's
+   * Trash action does. Filled into a string first, it would be parsed as markup, because core's
+   * confirm renders string content as HTML, and a folder's name is whatever its editor typed.
    * @param name The folder's name.
    * @returns True to go ahead.
    */
@@ -171,7 +175,7 @@ export class UmbraDesktopMediaManagerElement extends UmbLitElement {
     try {
       await umbConfirmModal(this, {
         headline: '#actions_trash',
-        content: this.localize.string('#defaultdialogs_confirmTrash', name),
+        content: html`${this.localize.htmlString('#defaultdialogs_confirmTrash', name)}`,
         color: 'danger',
         confirmLabel: '#actions_trash',
       });

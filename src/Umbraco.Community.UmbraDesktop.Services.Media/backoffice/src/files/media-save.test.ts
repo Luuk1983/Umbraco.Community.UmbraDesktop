@@ -1,5 +1,10 @@
 import { expect } from '@open-wc/testing';
-import { changedSince, routeSave } from './media-save.js';
+import { UmbControllerBase } from '@umbraco-cms/backoffice/class-api';
+import { UmbElementControllerHost } from '@umbraco-cms/backoffice/controller-api';
+import { UmbContextProvider } from '@umbraco-cms/backoffice/context-api';
+import { UMB_MODAL_MANAGER_CONTEXT } from '@umbraco-cms/backoffice/modal';
+import { HOSTILE_NAME, expectNameShownAsText } from '../shared/confirm-content.test-helper.js';
+import { changedSince, createOverwriteQuestion, routeSave } from './media-save.js';
 import type { MediaSaveRequest, SaveSteps } from './media-save.js';
 
 /**
@@ -132,4 +137,38 @@ describe('a versioned save', () => {
     const file = await savedFile({ file: new File(['pixels'], 'beach.jpg'), name: 'Beach', folder: null, existing: 'k1' });
     expect(file.name).to.equal('beach.jpg');
   });
+});
+
+/** A controller standing in for the element that asks, which is one. */
+class ProbeAsker extends UmbControllerBase {}
+
+/**
+ * The overwrite question names the item, and the name is whatever an editor typed. Core's confirm
+ * renders string content as HTML, so the name must reach it as text.
+ */
+it('names the item as text when it asks whether to overwrite it', async () => {
+  const wrapper = document.createElement('div');
+  document.body.appendChild(wrapper);
+  const asked: Array<{ content: unknown }> = [];
+  const modals = new UmbContextProvider(wrapper, UMB_MODAL_MANAGER_CONTEXT, {
+    open: (_host: unknown, _token: unknown, args: { data: { content: unknown } }) => {
+      asked.push(args.data);
+      return { onSubmit: () => Promise.reject(new Error('cancelled')) };
+    },
+    getHostElement: () => wrapper,
+  } as never);
+  modals.hostConnected();
+  const element = document.createElement('div');
+  wrapper.appendChild(element);
+  const host = new UmbElementControllerHost(element);
+  host.hostConnected();
+  try {
+    expect(await createOverwriteQuestion(new ProbeAsker(host))(HOSTILE_NAME)).to.equal(false);
+    expect(asked.length).to.equal(1);
+    expectNameShownAsText(asked[0].content, HOSTILE_NAME);
+  } finally {
+    host.destroy();
+    modals.destroy();
+    wrapper.remove();
+  }
 });

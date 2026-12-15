@@ -50,7 +50,8 @@ public class ConnectionProxyController(DesktopConnectionStore store, DesktopConn
     /// <param name="path">The path on the remote instance, without its leading slash.</param>
     /// <param name="cancellationToken">Cancels the call to the connected instance.</param>
     /// <returns>
-    /// The remote's answer as it was; 404 for an unknown connection; 400 for a path the proxy will not
+    /// The remote's status and body, with anything but data sent as a download (see
+    /// <see cref="ProxiedResponseResult"/>); 404 for an unknown connection; 400 for a path the proxy will not
     /// forward; 502 when the remote could not be asked.
     /// </returns>
     [HttpGet("{id:guid}/{**path}")]
@@ -76,22 +77,60 @@ public class ConnectionProxyController(DesktopConnectionStore store, DesktopConn
         };
     }
 
-    /// <summary>Writes a proxied answer out exactly as the remote gave it, and marks it uncacheable.</summary>
+    /// <summary>
+    /// Writes a proxied answer back with the remote's status and body, uncacheable and inert.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The answer is served from this instance's own origin, so whatever a connected instance sends is,
+    /// to the browser, this instance speaking. A remote that answered with HTML or SVG, written back as
+    /// such, would run as this instance with the visitor's session if anyone were sent to the URL. A
+    /// connection is somebody else's server, and it may be compromised, so the proxy trusts none of it.
+    /// </para>
+    /// <para>
+    /// The management API answers with JSON, problem details or plain text, and those keep their type.
+    /// Anything else goes out as a download. Every answer also carries <c>nosniff</c>, so the browser
+    /// never guesses a type the proxy did not give, and a sandboxing CSP, so even a page opened from
+    /// here runs nothing. Neither header changes the frame's own fetch calls, which render nothing.
+    /// </para>
+    /// </remarks>
     /// <param name="response">The remote's answer.</param>
     private sealed record ProxiedResponseResult(DesktopConnectionProxyResponse response) : IActionResult
     {
+        /// <summary>The media types the management API answers with, which are written back as they are.</summary>
+        private static readonly string[] PassedThrough = ["application/json", "application/problem+json", "text/plain"];
+
         /// <inheritdoc />
         public async Task ExecuteResultAsync(ActionContext context)
         {
             var httpResponse = context.HttpContext.Response;
             httpResponse.StatusCode = response.StatusCode;
             httpResponse.Headers.CacheControl = "no-store";
+            httpResponse.Headers.XContentTypeOptions = "nosniff";
+            httpResponse.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
             if (response.ContentType is not null)
             {
-                httpResponse.ContentType = response.ContentType;
+                if (IsPassedThrough(response.ContentType))
+                {
+                    httpResponse.ContentType = response.ContentType;
+                }
+                else
+                {
+                    httpResponse.ContentType = "application/octet-stream";
+                    httpResponse.Headers.ContentDisposition = "attachment";
+                }
             }
 
             await httpResponse.Body.WriteAsync(response.Body, context.HttpContext.RequestAborted);
+        }
+
+        /// <summary>Whether a content type is one the management API answers with, parameters aside.</summary>
+        /// <param name="contentType">The remote's content type, such as <c>application/json; charset=utf-8</c>.</param>
+        /// <returns>True to write it back as it is.</returns>
+        private static bool IsPassedThrough(string contentType)
+        {
+            var mediaType = contentType.Split(';', 2)[0].Trim();
+            return PassedThrough.Contains(mediaType, StringComparer.OrdinalIgnoreCase);
         }
     }
 }
