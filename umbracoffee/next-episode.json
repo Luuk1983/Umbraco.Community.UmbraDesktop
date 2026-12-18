@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T11:30:55Z",
+  "updatedAt": "2026-12-18T11:35:53Z",
   "episode": {
     "videoId": "u1HWnnw1o3s",
     "title": "umbraCoffee - That’s a Wrap!  ☕",
-    "state": "upcoming",
+    "state": "live",
     "scheduledStart": "2026-12-18T11:30:00Z",
-    "actualStart": null
+    "actualStart": "2026-12-18T11:31:44Z"
   }
 }
