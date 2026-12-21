@@ -84,3 +84,26 @@ export function noticeBanner(packages) {
     })
     .join('\n');
 }
+
+/**
+ * The bundle's npm packages as CycloneDX components, for the release's SBOM.
+ *
+ * NuGet's dependency list says nothing about the JavaScript a package carries, so `tools/sbom` adds
+ * these to the package's SBOM. They come from the same trace of the built chunks as the licence
+ * check rather than from the lock file, so the SBOM claims exactly what ships: not Lit, which the
+ * lock file holds and the backoffice supplies at runtime, and every package a bundle does carry.
+ * The package URL percent-encodes a scope's `@`, as the purl spec asks. Sorted by name, so the file is
+ * the same build to build.
+ * @param {Array<{ name: string; version: string; license: string }>} packages Every npm package in the
+ *   bundle.
+ * @returns {Array<{ type: 'library'; 'bom-ref': string; name: string; version: string; purl: string;
+ *   licenses: Array<{ expression: string }> }>} One component per package.
+ */
+export function sbomComponents(packages) {
+  return [...packages]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ name, version, license }) => {
+      const purl = `pkg:npm/${name.replace(/^@/, '%40')}@${version}`;
+      return { type: 'library', 'bom-ref': purl, name, version, purl, licenses: [{ expression: license }] };
+    });
+}

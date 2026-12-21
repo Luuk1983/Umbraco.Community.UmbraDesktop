@@ -1,0 +1,33 @@
+# Keeps the pinned GitHub Actions current. Every action is pinned to a commit SHA, with its version in
+# a trailing comment, so that a moved tag cannot change what runs in the release. Dependabot reads
+# that comment and updates the SHA and the comment together.
+#
+# Only actions get version updates. npm and NuGet do not, on purpose:
+# - Umbraco and the backoffice are pinned to the oldest Umbraco each major supports (RELEASE.md,
+#   "Everything is built and tested against the floor"), so the dependencies that matter most are
+#   not ones to float.
+# - Each Umbraco major has its own branch, and changes flow up from v17/main by merge. A bump made
+#   on every branch would conflict in the lock files at each merge-up.
+# - What ships is small: the only npm code in any bundle is Fabric.js (the Media add-on's build
+#   fails on any other package), and NuGet consumers resolve their own versions inside our ranges.
+# Security updates still come for npm and NuGet: they are switched on in the repository settings
+# and need no entry here. GitHub raises them on the default branch only, so a fix for an older
+# major is a backport (SECURITY.md).
+#
+# Dependabot reads this file from the default branch only, and opens its pull requests against
+# v17/main, so an action update flows up with every other change.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    target-branch: v17/main
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+    labels:
+      - devops
