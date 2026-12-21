@@ -1,7 +1,8 @@
 # Contributing
 
 Issues, ideas and pull requests are welcome. For anything bigger than a fix, open an issue first so
-we can agree on the shape before you build it.
+we can agree on the shape before you build it. A security problem is the exception: report it
+privately, as [`SECURITY.md`](SECURITY.md) explains, and not in an issue.
 
 ## Licence of your contribution
 

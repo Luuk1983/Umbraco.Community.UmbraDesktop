@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing';
-import { ALLOWED_LICENCES, licenceProblems, noticeBanner, packageOf } from '../../scripts/licences.mjs';
+import { ALLOWED_LICENCES, licenceProblems, noticeBanner, packageOf, sbomComponents } from '../../scripts/licences.mjs';
 import type { BundledPackage } from '../../scripts/licences.mjs';
 
 /**
@@ -70,4 +70,36 @@ it('stamps every package with its name, version and full licence, sorted by name
 it('never lets a licence text end the comment early', () => {
   const banner = noticeBanner([{ ...pkg('x', '1.0.0', 'MIT'), licenseText: 'a */ b' }]);
   expect(banner.match(/\*\//g)).to.have.length(1);
+});
+
+/**
+ * The npm half of the release's SBOM. NuGet's dependency list never shows what a bundle carries, so
+ * the same trace that checks the licences lists the packages for tools/sbom to add to the package's
+ * SBOM. Taken from the bundle rather than the lock file, so a package the lock file holds but the
+ * bundle does not (Lit, which the backoffice supplies) is not claimed, and one it does carry is.
+ */
+it('lists each bundled package as a CycloneDX component with its npm package URL, sorted by name', () => {
+  const components = sbomComponents([pkg('fabric', '7.4.0', 'MIT'), pkg('@cropper/element', '2.3.1', '(MIT OR Apache-2.0)')]);
+  expect(components).to.deep.equal([
+    {
+      type: 'library',
+      'bom-ref': 'pkg:npm/%40cropper/element@2.3.1',
+      name: '@cropper/element',
+      version: '2.3.1',
+      purl: 'pkg:npm/%40cropper/element@2.3.1',
+      licenses: [{ expression: '(MIT OR Apache-2.0)' }],
+    },
+    {
+      type: 'library',
+      'bom-ref': 'pkg:npm/fabric@7.4.0',
+      name: 'fabric',
+      version: '7.4.0',
+      purl: 'pkg:npm/fabric@7.4.0',
+      licenses: [{ expression: 'MIT' }],
+    },
+  ]);
+});
+
+it('lists nothing for a bundle with no npm code in it', () => {
+  expect(sbomComponents([])).to.deep.equal([]);
 });
