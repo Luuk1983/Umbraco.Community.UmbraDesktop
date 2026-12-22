@@ -27,12 +27,13 @@ namespace Umbraco.Community.UmbraDesktop.Api;
 /// </para>
 /// </remarks>
 /// <param name="store">Reads and writes the stored connections.</param>
+/// <param name="tokenProvider">Holds the cached tokens, which a save or a delete makes out of date.</param>
 [ApiVersion("1.0")]
 [VersionedApiBackOfficeRoute("umbradesktop/connections")]
 [MapToApi(OpenApiComposer.DocumentName)]
 [ApiExplorerSettings(GroupName = "UmbraDesktop")]
 [Authorize(Policy = AuthorizationPolicies.SectionAccessSettings)]
-public class ConnectionsController(DesktopConnectionStore store) : ManagementApiControllerBase
+public class ConnectionsController(DesktopConnectionStore store, DesktopConnectionTokenProvider tokenProvider) : ManagementApiControllerBase
 {
     /// <summary>
     /// Gets every configured connection.
@@ -47,12 +48,18 @@ public class ConnectionsController(DesktopConnectionStore store) : ManagementApi
     /// Adds a connection.
     /// </summary>
     /// <param name="request">The connection to add.</param>
-    /// <returns>The connection as stored, with its new id.</returns>
+    /// <returns>The connection as stored, with its new id, or a 400 when the address cannot be used.</returns>
     [HttpPost]
     [MapToApiVersion("1.0")]
     [ProducesResponseType(typeof(DesktopConnectionResponseModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public IActionResult CreateConnection(DesktopConnectionRequestModel request)
     {
+        if (DesktopConnectionUri.Normalise(request.BaseUrl) is null)
+        {
+            return UnusableAddress();
+        }
+
         var connection = new DesktopConnection(
             Guid.NewGuid(),
             request.Name,
@@ -60,7 +67,7 @@ public class ConnectionsController(DesktopConnectionStore store) : ManagementApi
             request.Colour,
             request.ClientId);
 
-        store.Save(connection, request.ClientSecret);
+        store.Save(connection, SentSecret(request));
 
         return Ok(ToResponseModel(connection));
     }
@@ -68,22 +75,45 @@ public class ConnectionsController(DesktopConnectionStore store) : ManagementApi
     /// <summary>
     /// Replaces a connection.
     /// </summary>
+    /// <remarks>
+    /// A stored secret stays with the address and client id it was entered for. Changing either without
+    /// sending the secret is refused, because keeping it would send one site's credentials to another
+    /// address, chosen by someone who may never have known them.
+    /// </remarks>
     /// <param name="id">The connection's id.</param>
-    /// <param name="request">The new values. An absent secret leaves the stored one alone.</param>
-    /// <returns>The connection as stored, or a 404 when no connection has that id.</returns>
+    /// <param name="request">The new values. An absent or empty secret leaves the stored one alone.</param>
+    /// <returns>
+    /// The connection as stored; a 404 when no connection has that id; a 400 when the address cannot be
+    /// used, or when the secret has to be entered again.
+    /// </returns>
     [HttpPut("{id:guid}")]
     [MapToApiVersion("1.0")]
     [ProducesResponseType(typeof(DesktopConnectionResponseModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult UpdateConnection(Guid id, DesktopConnectionRequestModel request)
     {
-        if (store.Get(id) is null)
+        if (store.Get(id) is not { } stored)
         {
             return NotFound();
         }
 
+        if (DesktopConnectionUri.Normalise(request.BaseUrl) is null)
+        {
+            return UnusableAddress();
+        }
+
         var connection = new DesktopConnection(id, request.Name, request.BaseUrl, request.Colour, request.ClientId);
-        store.Save(connection, request.ClientSecret);
+        var clientSecret = SentSecret(request);
+        if (clientSecret is null && store.HasClientSecret(id) && connection.HasSameDestinationAs(stored) is false)
+        {
+            return Refused(
+                "The client secret is needed again.",
+                "The address or the client ID has changed, and the stored secret belongs to the old one. Enter the client secret again to save this.");
+        }
+
+        store.Save(connection, clientSecret);
+        tokenProvider.Invalidate(id);
 
         return Ok(ToResponseModel(connection));
     }
@@ -107,9 +137,39 @@ public class ConnectionsController(DesktopConnectionStore store) : ManagementApi
     public IActionResult DeleteConnection(Guid id)
     {
         store.Delete(id);
+        tokenProvider.Invalidate(id);
 
         return NoContent();
     }
+
+    /// <summary>The secret in a request, where an empty one counts as not sent.</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The secret, or <c>null</c> when there is none.</returns>
+    private static string? SentSecret(DesktopConnectionRequestModel request) =>
+        string.IsNullOrWhiteSpace(request.ClientSecret) ? null : request.ClientSecret;
+
+    /// <summary>The answer for an address this server could never call.</summary>
+    /// <returns>A 400 that says what an address has to be.</returns>
+    private BadRequestObjectResult UnusableAddress() => Refused(
+        "That address cannot be used.",
+        "It has to be a web address that starts with https:// or http://, and a port cannot be higher than 65535.");
+
+    /// <summary>A 400 that says what to do about it.</summary>
+    /// <remarks>
+    /// The type matters: without one, core's client takes the answer for a crash and shows its own
+    /// "fatal server error" in place of the message.
+    /// </remarks>
+    /// <param name="title">What is wrong, in one sentence.</param>
+    /// <param name="detail">Why, and what to do.</param>
+    /// <returns>The answer.</returns>
+    private BadRequestObjectResult Refused(string title, string detail) => BadRequest(
+        new ProblemDetails
+        {
+            Type = "UmbraDesktopConnectionRefused",
+            Title = title,
+            Detail = detail,
+            Status = StatusCodes.Status400BadRequest,
+        });
 
     /// <summary>Maps a stored connection onto what the browser is allowed to see.</summary>
     /// <param name="connection">The stored connection.</param>

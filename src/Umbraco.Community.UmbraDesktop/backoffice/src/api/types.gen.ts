@@ -86,6 +86,14 @@ export type DocsFilesResponseModel = {
     files: Array<string>;
 };
 
+export type ProblemDetails = {
+    type?: null | string;
+    title?: null | string;
+    status?: null | number;
+    detail?: null | string;
+    instance?: null | string;
+};
+
 export type SitePackageSettingsPatchRequestModel = {
     patch: string;
 };
@@ -276,6 +284,10 @@ export type CreateConnectionData = {
 
 export type CreateConnectionErrors = {
     /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
      * The resource is protected and requires an authentication token
      */
     401: unknown;
@@ -333,6 +345,10 @@ export type UpdateConnectionData = {
 };
 
 export type UpdateConnectionErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
     /**
      * The resource is protected and requires an authentication token
      */

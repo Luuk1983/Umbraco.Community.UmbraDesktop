@@ -23,6 +23,35 @@ export interface RemoteFrameHandle {
    * nobody sees the backoffice half-built or, worse, half-remote.
    */
   whenSettled(): Promise<'settled' | 'timeout'>;
+  /**
+   * Resolves when the frame leaves the page it was given, by a reload or a full navigation. The next
+   * page has neither the shim nor the policy, so it is this instance's own backoffice. No remote data
+   * reaches it, but it would sit there under the remote's name, so the caller covers it.
+   */
+  whenLeft(): Promise<void>;
+}
+
+/**
+ * The frame's page came without the policy that keeps script in a remote's data from running. The
+ * server always sends it, so something between here and there took it off.
+ */
+export class RemoteFrameUnprotectedError extends Error {}
+
+/**
+ * Whether a page's policy stops script that arrives as markup.
+ *
+ * Asked of the browser rather than of the response, because the browser is what enforces it, and a
+ * header can be stripped, replaced or loosened on the way. An inline handler the policy blocks is
+ * never compiled, so the property reads null. Nothing runs either way: the element is in no document
+ * and the handler does nothing. The browser logs the refusal, so one console line about an inline
+ * handler each time the viewer opens is this check working.
+ * @param doc The page's document.
+ * @returns True when inline script is blocked there.
+ */
+function blocksInlineScript(doc: Document): boolean {
+  const probe = doc.createElement('i');
+  probe.setAttribute('onclick', 'void 0');
+  return probe.onclick === null;
 }
 
 /** How long the frame must go without a request finishing before it counts as loaded. */
@@ -53,11 +82,16 @@ const SETTLE_TIMEOUT_MS = 45000;
  * the chance to run, which is a race the loader can win but not guarantee. A module script has to be
  * fetched before it runs, and this polls on a message channel rather than a timer, which is the
  * fastest yield the platform offers and is not clamped to four milliseconds.
+ *
+ * Before the patch goes in, the page has to prove it is protected. A remote's answers are somebody
+ * else's data, shown in this site's own session, so without the policy (`RemoteViewerFramePolicy.cs`)
+ * the frame is never pointed at the remote at all.
  * @param frame An iframe already in the document, showing the blank page.
  * @param url The backoffice URL to load, on the local origin.
  * @param options Where the frame's redirected calls go: the proxy, and the remote's own origin for media.
  * @param timeoutMs How long to wait for the new document before giving up.
  * @returns The handle, once the shim is installed.
+ * @throws RemoteFrameUnprotectedError when the page came without the script policy.
  * @throws Error when the frame never produced a new document within the timeout.
  */
 export function loadRemoteFrame(
@@ -79,6 +113,14 @@ export function loadRemoteFrame(
       const committed = win && doc && doc !== blank && win.location.href.startsWith('http');
       if (committed) {
         channel.port1.close();
+        if (blocksInlineScript(doc) === false) {
+          // Not left loading: behind the cover it would be a whole backoffice nobody looks at.
+          frame.src = 'about:blank';
+          reject(new RemoteFrameUnprotectedError('The frame loaded without its script policy.'));
+          return;
+        }
+        // On the page's own window, so it fires the moment the page goes, not when the next one is in.
+        const left = new Promise<void>((gone) => win.addEventListener('pagehide', () => gone(), { once: true }));
         const shimWindow = win as unknown as ShimWindow;
         installRemoteShim(shimWindow, options);
         // Every check on this frame reads its resource timing, and the browser keeps only 250 entries
@@ -105,6 +147,7 @@ export function loadRemoteFrame(
               };
               look();
             }),
+          whenLeft: () => left,
         });
         return;
       }

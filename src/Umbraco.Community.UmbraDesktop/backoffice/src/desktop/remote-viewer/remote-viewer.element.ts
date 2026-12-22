@@ -4,9 +4,9 @@ import { connectionStateLabel, isConnectionUsable } from '../connections/connect
 import { observeConnectionsChanged } from '../connections/connections-changed';
 import { UmbraDesktopConnectionsRepository } from '../connections/connections.repository';
 import type { DesktopConnectionStatusResponseModel } from '../../api/types.gen';
-import { loadRemoteFrame } from './frame-loader';
+import { loadRemoteFrame, RemoteFrameUnprotectedError } from './frame-loader';
 import { REMOTE_VIEWER_FRAME_NAME } from './frame-read-only';
-import { chooseConnection, compareVersions, proxyBaseFor, remoteOriginOf } from './remote-viewer.model';
+import { chooseConnection, compareVersions, frameStartUrl, proxyBaseFor, remoteOriginOf } from './remote-viewer.model';
 import { css, customElement, html, keyed, nothing, query, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 
@@ -32,7 +32,7 @@ type ViewerState =
   | 'ready'
   /** Something reached this instance ahead of the redirect, so what is on screen may not be remote. */
   | 'leaked'
-  /** The connection cannot be read, or the frame never settled. */
+  /** The connection cannot be read, or the frame never settled, was not protected, or left its page. */
   | 'failed';
 
 /**
@@ -43,7 +43,8 @@ type ViewerState =
  * the frame is a whole backoffice, every tree, workspace and property editor works as it does at
  * home, block grid and pickers included. Inside the frame, `frame-read-only.ts` hides every action
  * and locks every workspace, and the proxy refuses anything but a read, which is the protection; the
- * interface only says the same thing out loud.
+ * interface only says the same thing out loud. Script in the remote's answers is stopped by the policy
+ * the frame's page comes with, and the viewer shows nothing when that policy did not arrive.
  *
  * Switching instance throws the frame away and builds a fresh one, rather than redirecting a live
  * backoffice to another site: everything it has cached (the tree, the types, the languages) belongs to
@@ -177,11 +178,18 @@ export class UmbraDesktopRemoteViewerElement extends UmbLitElement {
     await this.updateComplete;
     if (run !== this.#run || !this._frame) return;
 
-    const startUrl = `${backofficePathFromBaseHref(document.baseURI)}/section/content`;
+    const startUrl = frameStartUrl(backofficePathFromBaseHref(document.baseURI));
     try {
       const handle = await loadRemoteFrame(this._frame, startUrl, {
         proxyBase: proxyBaseFor(window.location.origin, current.id),
         remoteOrigin,
+      });
+      void handle.whenLeft().then(() => {
+        if (run !== this.#run) return;
+        // A new run, so what the old page still reports cannot lift the cover again.
+        this.#run++;
+        this._escaped = [];
+        this.#fail(this.localize.term('umbraDesktop_remoteContentLeft', current.name));
       });
       const outcome = await handle.whenSettled();
       if (run !== this.#run) return;
@@ -194,8 +202,11 @@ export class UmbraDesktopRemoteViewerElement extends UmbLitElement {
       }
       this._escaped = handle.escapedRequests();
       this._state = this._escaped.length === 0 ? 'ready' : 'leaked';
-    } catch {
-      if (run === this.#run) this.#fail(this.localize.term('umbraDesktop_remoteContentLoadFailed', current.name));
+    } catch (error) {
+      if (run !== this.#run) return;
+      const reason =
+        error instanceof RemoteFrameUnprotectedError ? 'umbraDesktop_remoteContentUnprotected' : 'umbraDesktop_remoteContentLoadFailed';
+      this.#fail(this.localize.term(reason, current.name));
     }
   }
 
