@@ -48,6 +48,19 @@ public class DesktopConnectionTokenProviderTests
         Func<HttpRequestMessage, HttpResponseMessage> respond,
         string? clientSecret = "the-secret")
     {
+        var (provider, _, handler, time) = CreateWithStore(respond, clientSecret);
+
+        return (provider, handler, time);
+    }
+
+    /// <summary>The same as <see cref="Create"/>, with the store, for tests that change the connection.</summary>
+    /// <param name="respond">Builds the response for each request the provider makes.</param>
+    /// <param name="clientSecret">The secret to store, or <c>null</c> to store none.</param>
+    /// <returns>The provider under test, its store, the handler behind it, and the clock driving it.</returns>
+    private static (DesktopConnectionTokenProvider Provider, DesktopConnectionStore Store, StubHttpMessageHandler Handler, FakeTimeProvider Time) CreateWithStore(
+        Func<HttpRequestMessage, HttpResponseMessage> respond,
+        string? clientSecret = "the-secret")
+    {
         var store = new DesktopConnectionStore(
             new InMemoryKeyValueService(),
             new EphemeralDataProtectionProvider());
@@ -56,7 +69,7 @@ public class DesktopConnectionTokenProviderTests
         var handler = new StubHttpMessageHandler(respond);
         var time = new FakeTimeProvider(Start);
 
-        return (new DesktopConnectionTokenProvider(store, new StubHttpClientFactory(handler), time), handler, time);
+        return (new DesktopConnectionTokenProvider(store, new StubHttpClientFactory(handler), time), store, handler, time);
     }
 
     /// <summary>The exchange goes to the remote's own token endpoint, on its own origin.</summary>
@@ -232,5 +245,71 @@ public class DesktopConnectionTokenProviderTests
 
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal("token-2", second.AccessToken);
+    }
+
+    /// <summary>
+    /// A token is only ever used for the address and client it was issued to, even when nobody told
+    /// this server's cache that the connection changed, as happens on the other servers of a
+    /// load-balanced site.
+    /// </summary>
+    [Fact]
+    public async Task GetAsync_DoesNotReuseAToken_ForAnotherAddress()
+    {
+        var tokens = new Queue<string>(["old-token", "new-token"]);
+        var (provider, store, handler, _) = CreateWithStore(_ => TokenResponse(tokens.Dequeue()));
+        var moved = Connection with { BaseUrl = "https://elsewhere.example.com" };
+
+        await provider.GetAsync(Connection, CancellationToken.None);
+        store.Save(moved, "new-secret");
+        var attempt = await provider.GetAsync(moved, CancellationToken.None);
+
+        Assert.Equal("new-token", attempt.AccessToken);
+        Assert.Equal("elsewhere.example.com", handler.LastRequest?.Uri?.Host);
+        Assert.Contains("client_secret=new-secret", handler.LastRequest?.Body);
+    }
+
+    /// <summary>
+    /// A token that arrives after its connection was moved stays with the old address.
+    /// </summary>
+    /// <remarks>
+    /// Clearing the cache on save does not cover this: the request is in flight at that moment, and
+    /// its token lands in the cache afterwards.
+    /// </remarks>
+    [Fact]
+    public async Task GetAsync_DoesNotReuseAToken_ThatArrivedAfterTheConnectionMoved()
+    {
+        var moved = Connection with { BaseUrl = "https://elsewhere.example.com" };
+        Action duringTheRequest = () => { };
+        var (provider, store, _, _) = CreateWithStore(request =>
+        {
+            duringTheRequest();
+            return TokenResponse($"token-for-{request.RequestUri!.Host}");
+        });
+        duringTheRequest = () =>
+        {
+            duringTheRequest = () => { };
+            store.Save(moved, "new-secret");
+            provider.Invalidate(Connection.Id);
+        };
+
+        await provider.GetAsync(Connection, CancellationToken.None);
+        var attempt = await provider.GetAsync(moved, CancellationToken.None);
+
+        Assert.Equal("token-for-elsewhere.example.com", attempt.AccessToken);
+    }
+
+    /// <summary>
+    /// A connection read just before it was moved does not send the new secret to the old address.
+    /// </summary>
+    [Fact]
+    public async Task GetAsync_SendsNothing_WhenTheConnectionHasSinceMoved()
+    {
+        var (provider, store, handler, _) = CreateWithStore(_ => TokenResponse("token"));
+        store.Save(Connection with { BaseUrl = "https://elsewhere.example.com" }, "new-secret");
+
+        var attempt = await provider.GetAsync(Connection, CancellationToken.None);
+
+        Assert.Equal(DesktopConnectionStatus.NotConfigured, attempt.Status);
+        Assert.Empty(handler.Requests);
     }
 }

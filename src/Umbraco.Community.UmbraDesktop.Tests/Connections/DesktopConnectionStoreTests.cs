@@ -137,4 +137,58 @@ public class DesktopConnectionStoreTests
         store.Save(connection, "the-secret");
         Assert.True(store.HasClientSecret(connection.Id));
     }
+
+    /// <summary>
+    /// The store itself never carries a secret to a new destination, whoever calls it.
+    /// </summary>
+    [Fact]
+    public void Save_WithoutSecret_DropsTheStoredOne_WhenTheDestinationChanges()
+    {
+        var (store, _) = Create();
+        var connection = Connection();
+        store.Save(connection, "the-secret");
+
+        store.Save(connection with { BaseUrl = "https://elsewhere.example.com" }, clientSecret: null);
+
+        Assert.False(store.HasClientSecret(connection.Id));
+    }
+
+    /// <summary>
+    /// The new address and the old secret are never stored together, not even between two writes.
+    /// </summary>
+    /// <remarks>
+    /// The connection and its secret live under two keys, so a status check on another request, or on
+    /// another server, can read between them. If it saw this pair it would send the old secret to the
+    /// new address, and sending a made-up secret with the change would be enough to open the gap.
+    /// </remarks>
+    [Fact]
+    public void Save_NeverExposesTheOldSecretBesideTheNewAddress()
+    {
+        var (store, keyValues) = Create();
+        var connection = Connection();
+        store.Save(connection, "old-secret");
+        var seen = new List<(string? Address, string? Secret)>();
+        keyValues.AfterWrite = () => seen.Add((store.Get(connection.Id)?.BaseUrl, store.GetClientSecret(connection.Id)));
+
+        store.Save(connection with { BaseUrl = "https://elsewhere.example.com" }, "new-secret");
+
+        Assert.DoesNotContain(("https://elsewhere.example.com", "old-secret"), seen);
+        Assert.Equal(("https://elsewhere.example.com", "new-secret"), seen[^1]);
+    }
+
+    /// <summary>
+    /// A caller holding a connection as it was before somebody moved it gets no secret, because the
+    /// stored one now belongs to another destination.
+    /// </summary>
+    [Fact]
+    public void GetClientSecretFor_ReturnsNothing_WhenTheConnectionHasSinceMoved()
+    {
+        var (store, _) = Create();
+        var connection = Connection();
+        store.Save(connection, "old-secret");
+        store.Save(connection with { BaseUrl = "https://elsewhere.example.com" }, "new-secret");
+
+        Assert.Null(store.GetClientSecretFor(connection));
+        Assert.Equal("new-secret", store.GetClientSecretFor(connection with { BaseUrl = "https://elsewhere.example.com" }));
+    }
 }

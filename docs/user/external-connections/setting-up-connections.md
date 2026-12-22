@@ -32,8 +32,9 @@ On the instance to connect to:
      endpoints it reads are open to any backoffice user.
    - For [Remote content](remote-content.md), the group needs the **Content** and **Media** sections
      and permission to read documents, including their property values. With Read alone, a document
-     opens with every group of properties empty. Remote content is read-only whatever the group
-     allows, so there is no need for write permissions, and no harm in them.
+     opens with every group of properties empty. Give it nothing more: no other sections and no write
+     permissions. Remote content never writes, but the credentials themselves can do whatever the
+     group allows.
 3. On the new API user, add a client credential. Both the **client ID** and the **secret** are
    chosen, not generated. Umbraco puts `umbraco-back-office-` in front of the client ID typed, and the
    full ID, prefix included, is what goes into Desktop settings.
@@ -65,7 +66,16 @@ On the instance that holds your connections:
 
 When a connection is edited later, the **Client secret** box is empty. That is not a mistake: an empty
 box means keep the secret already stored, because the browser is never given the secret and so has
-nothing to send back. Type a new one only to replace it.
+nothing to send back.
+
+Type the secret again in two cases:
+
+- **To replace it** with a new one.
+- **When the address or the client ID changes.** A stored secret is only used for the address and
+  client ID it was entered for, so **Save** stays unavailable until the secret is filled in.
+
+Use the address the site itself answers on. The desktop does not follow redirects, so a connection to
+an address that forwards elsewhere, for example from `http://` to `https://`, shows as unreachable.
 
 ## Where to keep your connections
 
