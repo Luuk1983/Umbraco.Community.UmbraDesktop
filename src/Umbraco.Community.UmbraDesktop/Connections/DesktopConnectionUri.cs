@@ -21,6 +21,19 @@ namespace Umbraco.Community.UmbraDesktop.Connections;
 public static class DesktopConnectionUri
 {
     /// <summary>
+    /// Writes an address one way however it was typed, so two spellings of the same place compare equal.
+    /// </summary>
+    /// <remarks>
+    /// Case in the host, a default port written out, surrounding whitespace and trailing slashes do
+    /// not matter. The path does: a request goes to the address with its path, so credentials sent to
+    /// another path on the same host may reach somebody else's application.
+    /// </remarks>
+    /// <param name="baseUrl">The connection's stored address.</param>
+    /// <returns>The address in its normal form, or <c>null</c> when it cannot be used at all.</returns>
+    public static string? Normalise(string? baseUrl) =>
+        TryResolve(baseUrl, "/", out var uri) ? uri.AbsoluteUri : null;
+
+    /// <summary>
     /// Builds the absolute URI for a path on a connection's instance.
     /// </summary>
     /// <param name="baseUrl">The connection's stored address.</param>

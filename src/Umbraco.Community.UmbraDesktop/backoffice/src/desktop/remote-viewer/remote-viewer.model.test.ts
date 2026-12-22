@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing';
-import { chooseConnection, compareVersions, proxyBaseFor, remoteOriginOf } from './remote-viewer.model';
+import { chooseConnection, compareVersions, frameStartUrl, proxyBaseFor, remoteOriginOf } from './remote-viewer.model';
 
 describe('remote viewer: the proxy address', () => {
   it('is the connection proxy on this origin, under the area the frame keeps local', () => {
@@ -54,5 +54,11 @@ describe('remote viewer: comparing versions', () => {
     expect(compareVersions('17.2.0', undefined)).to.equal('unknown');
     expect(compareVersions(null, '17.2.0')).to.equal('unknown');
     expect(compareVersions('17.2.0', 'garbage')).to.equal('unknown');
+  });
+});
+
+describe('remote viewer: where the frame starts', () => {
+  it('is the content section, marked so the server sends the script policy with it', () => {
+    expect(frameStartUrl('/umbraco')).to.equal('/umbraco/section/content?umbraDesktopRemote=1');
   });
 });

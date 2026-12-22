@@ -14,6 +14,11 @@ internal sealed class InMemoryKeyValueService : IKeyValueService
     /// <summary>The stored values, keyed case-insensitively the way Umbraco's own implementation is.</summary>
     private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Runs after every write, so a test can look at what another reader could see at that moment.
+    /// </summary>
+    public Action? AfterWrite { get; set; }
+
     /// <inheritdoc />
     public string? GetValue(string key) => _values.TryGetValue(key, out var value) ? value : null;
 
@@ -24,7 +29,11 @@ internal sealed class InMemoryKeyValueService : IKeyValueService
             .ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
 
     /// <inheritdoc />
-    public void SetValue(string key, string value) => _values[key] = value;
+    public void SetValue(string key, string value)
+    {
+        _values[key] = value;
+        AfterWrite?.Invoke();
+    }
 
     /// <inheritdoc />
     public void SetValue(string key, string originValue, string newValue)

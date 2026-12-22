@@ -46,6 +46,12 @@ public sealed class DesktopConnectionStore(
     /// </remarks>
     private const string ProtectorPurpose = "Umbraco.Community.UmbraDesktop.ConnectionSecrets.v1";
 
+    /// <summary>
+    /// Lets one change through at a time. Each change reads a whole map, alters it and writes it back,
+    /// so two at once could put back a secret the other had just removed.
+    /// </summary>
+    private readonly Lock _changes = new();
+
     /// <summary>The protector used for every secret written and read by this store.</summary>
     private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector(ProtectorPurpose);
 
@@ -65,27 +71,43 @@ public sealed class DesktopConnectionStore(
     /// <summary>
     /// Adds a connection, or replaces the one that already has its id.
     /// </summary>
+    /// <remarks>
+    /// A stored secret never moves to another destination (see
+    /// <see cref="DesktopConnection.HasSameDestinationAs"/>). When the destination changes, the old
+    /// secret is removed before the connection is written, and the new one is written after it. The
+    /// two live under separate keys, so another request or another server can read in between, and
+    /// what it may find is a connection with no secret, never the old secret beside the new address.
+    /// </remarks>
     /// <param name="connection">The connection to store.</param>
     /// <param name="clientSecret">
-    /// The secret to store, or <c>null</c> to keep whichever secret is already stored. Null means
-    /// unchanged rather than empty because the browser is never given the secret and so cannot send
-    /// it back: without this, renaming a connection would wipe its credentials.
+    /// The secret to store, or <c>null</c> to keep whichever secret is already stored for the same
+    /// destination. Null means unchanged rather than empty because the browser is never given the
+    /// secret and so cannot send it back: without this, renaming a connection would wipe its credentials.
     /// </param>
     public void Save(DesktopConnection connection, string? clientSecret)
     {
-        var connections = ReadConnections();
-        connections.RemoveAll(existing => existing.Id == connection.Id);
-        connections.Add(connection);
-        WriteConnections(connections);
-
-        if (clientSecret is null)
+        lock (_changes)
         {
-            return;
-        }
+            var connections = ReadConnections();
+            var stored = connections.Find(existing => existing.Id == connection.Id);
+            if (stored is not null && connection.HasSameDestinationAs(stored) is false)
+            {
+                RemoveSecret(connection.Id);
+            }
 
-        var secrets = ReadSecrets();
-        secrets[connection.Id.ToString()] = _protector.Protect(clientSecret);
-        WriteSecrets(secrets);
+            connections.RemoveAll(existing => existing.Id == connection.Id);
+            connections.Add(connection);
+            WriteConnections(connections);
+
+            if (clientSecret is null)
+            {
+                return;
+            }
+
+            var secrets = ReadSecrets();
+            secrets[connection.Id.ToString()] = _protector.Protect(clientSecret);
+            WriteSecrets(secrets);
+        }
     }
 
     /// <summary>
@@ -94,14 +116,13 @@ public sealed class DesktopConnectionStore(
     /// <param name="id">The connection's id.</param>
     public void Delete(Guid id)
     {
-        var connections = ReadConnections();
-        connections.RemoveAll(existing => existing.Id == id);
-        WriteConnections(connections);
-
-        var secrets = ReadSecrets();
-        if (secrets.Remove(id.ToString()))
+        lock (_changes)
         {
-            WriteSecrets(secrets);
+            var connections = ReadConnections();
+            connections.RemoveAll(existing => existing.Id == id);
+            WriteConnections(connections);
+
+            RemoveSecret(id);
         }
     }
 
@@ -120,12 +141,41 @@ public sealed class DesktopConnectionStore(
             : null;
 
     /// <summary>
+    /// Gets the secret to send to a connection as the caller knows it, and nothing when the stored
+    /// connection has since moved.
+    /// </summary>
+    /// <remarks>
+    /// The secret is read first and the connection after it, on purpose. <see cref="Save"/> removes a
+    /// secret before it moves a connection and stores the new one afterwards, so a connection that
+    /// still has the caller's destination at this point means the secret just read was for it.
+    /// </remarks>
+    /// <param name="connection">The connection the secret is about to be sent to.</param>
+    /// <returns>The secret, or <c>null</c> when there is none for that destination.</returns>
+    public string? GetClientSecretFor(DesktopConnection connection)
+    {
+        var secret = GetClientSecret(connection.Id);
+
+        return Get(connection.Id)?.HasSameDestinationAs(connection) is true ? secret : null;
+    }
+
+    /// <summary>
     /// Says whether a connection has a secret stored, without revealing it.
     /// </summary>
     /// <remarks>This is the only thing about a secret the browser is ever told.</remarks>
     /// <param name="id">The connection's id.</param>
     /// <returns><c>true</c> when a secret is stored.</returns>
     public bool HasClientSecret(Guid id) => ReadSecrets().ContainsKey(id.ToString());
+
+    /// <summary>Removes a connection's secret, if it has one.</summary>
+    /// <param name="id">The connection's id.</param>
+    private void RemoveSecret(Guid id)
+    {
+        var secrets = ReadSecrets();
+        if (secrets.Remove(id.ToString()))
+        {
+            WriteSecrets(secrets);
+        }
+    }
 
     /// <summary>Reads the stored connections into a list that callers may modify.</summary>
     /// <returns>The stored connections, or an empty list when the key has never been written.</returns>

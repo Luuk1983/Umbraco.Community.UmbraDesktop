@@ -3,6 +3,25 @@
  * so they can be tested without a backoffice.
  */
 
+/**
+ * The query parameter that tells the server this page is for the viewer's frame, so it sends the
+ * strict script policy with it. The same name is in `RemoteViewerFramePolicy.cs`.
+ */
+const FRAME_MARKER = 'umbraDesktopRemote';
+
+/**
+ * Where the viewer's frame starts: the content section, marked for the script policy.
+ *
+ * The backoffice's router drops the marker from the address at its first navigation. That does no
+ * harm, because the policy belongs to the page that was loaded and not to the address it shows. A
+ * page loaded without the marker has no policy, and the loader refuses it.
+ * @param backofficePath The backoffice's path, with no trailing slash.
+ * @returns The path and query to load.
+ */
+export function frameStartUrl(backofficePath: string): string {
+  return `${backofficePath}/section/content?${FRAME_MARKER}=1`;
+}
+
 /** Where the connection proxy lives, below an origin. Under `umbradesktop/`, which the frame keeps local. */
 const PROXY_PATH = '/umbraco/management/api/v1/umbradesktop/connection-proxy/';
 
