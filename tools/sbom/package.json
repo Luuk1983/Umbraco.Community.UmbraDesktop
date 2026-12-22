@@ -1,0 +1,9 @@
+{
+  "name": "umbradesktop-sbom",
+  "private": true,
+  "type": "module",
+  "description": "Writes a CycloneDX SBOM for every package a release ships. Dependency-free on purpose: the release runs it straight from the checkout.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

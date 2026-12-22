@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: '10.0.x'
 
@@ -25,12 +25,12 @@ runs:
     # add-ons a cache that has nothing to do with them. Node 24 because @umbraco-cms/backoffice 18
     # declares node >=24.13 in its engines.
     - name: Setup pnpm
-      uses: pnpm/action-setup@v4
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       with:
         package_json_file: src/Umbraco.Community.UmbraDesktop/package.json
 
     - name: Setup Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: '24'
         cache: pnpm
@@ -48,7 +48,7 @@ runs:
     # its floating "18.*" dependencies would then throw this cache away for a change to a project
     # that contributes nothing to either package.
     - name: Cache NuGet packages
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/.nuget/packages
         key: nuget-${{ runner.os }}-${{ hashFiles('src/Umbraco.Community.UmbraDesktop/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Services.Arcade/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Services.Media/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Entertainment/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Accessories/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Media/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Tests/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Accessories.Tests/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Services.Arcade.Tests/packages.lock.json', 'src/Umbraco.Community.UmbraDesktop.Media.Tests/packages.lock.json') }}
@@ -100,6 +100,12 @@ runs:
     - name: Test feed tool
       shell: bash
       run: (cd tools/umbracoffee-feed && node --test)
+
+    # The SBOM step's own tests, for the same reason: it runs last in a release, so a break found
+    # there is found with the tag already public.
+    - name: Test SBOM tool
+      shell: bash
+      run: (cd tools/sbom && node --test)
 
     # Must run before dotnet build/pack: wwwroot/App_Plugins is gitignored, so a clean checkout
     # would otherwise pack a package with no frontend in it at all.
@@ -246,3 +252,21 @@ runs:
           done
         done
         exit "$failed"
+
+    # A CycloneDX SBOM per package, written to <output>/sbom: what each package brings with it, at the
+    # versions it was built and tested against. NuGet's dependency list says what a consumer must
+    # install, and nothing about the JavaScript inside the package, which is why the Media add-on's
+    # build lists what its bundle carries for tools/sbom to add. Here rather than in the release
+    # workflow, so every pull request makes the same files a release does; RELEASE.md says where a
+    # release puts them. The tool's version is pinned, like the actions, and updated by hand.
+    - name: Install CycloneDX
+      shell: bash
+      run: dotnet tool install --global CycloneDX --version 6.3.2
+
+    # Roll forward, because the tool targets the .NET it was released for, and a branch whose SDK is newer
+    # (main builds with .NET 11) would otherwise not have its runtime.
+    - name: Write an SBOM for each package
+      shell: bash
+      env:
+        DOTNET_ROLL_FORWARD: Major
+      run: node tools/sbom/src/sbom.mjs "${{ inputs.output }}"
