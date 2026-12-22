@@ -17,4 +17,20 @@ public sealed record DesktopConnection(
     string Name,
     string BaseUrl,
     string Colour,
-    string ClientId);
+    string ClientId)
+{
+    /// <summary>
+    /// Whether credentials for this connection go to the same place as for another: the same address
+    /// and the same API user.
+    /// </summary>
+    /// <remarks>
+    /// This is what a stored secret and a cached token belong to. The id alone is not enough, because
+    /// editing a connection keeps its id while sending its credentials somewhere else.
+    /// </remarks>
+    /// <param name="other">The connection to compare with, often the same one as it was stored.</param>
+    /// <returns><c>true</c> when a secret for one may be used for the other. An address that cannot be used matches nothing.</returns>
+    public bool HasSameDestinationAs(DesktopConnection other) =>
+        DesktopConnectionUri.Normalise(BaseUrl) is { } address
+        && string.Equals(address, DesktopConnectionUri.Normalise(other.BaseUrl), StringComparison.Ordinal)
+        && string.Equals(ClientId, other.ClientId, StringComparison.Ordinal);
+}

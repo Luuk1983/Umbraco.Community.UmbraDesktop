@@ -124,7 +124,8 @@ export class UmbraDesktopSettingsConnectionsElement extends UmbLitElement {
   async #remove(connection: DesktopConnectionResponseModel): Promise<void> {
     const confirmed = await umbConfirmModal(this, {
       headline: this.localize.term('umbraDesktop_connectionRemoveHeadline'),
-      content: this.localize.term('umbraDesktop_connectionRemoveConfirm', connection.name),
+      // A template, never the filled-in string: core renders a string as HTML, name and all.
+      content: html`${this.localize.term('umbraDesktop_connectionRemoveConfirm', connection.name)}`,
       color: 'danger',
       confirmLabel: this.localize.term('umbraDesktop_connectionRemove'),
       cancelLabel: this.localize.term('umbraDesktop_connectionCancel'),

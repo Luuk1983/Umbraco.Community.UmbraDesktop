@@ -451,6 +451,8 @@ export default {
     connectionClientId: 'Client-ID',
     connectionClientSecret: 'Clientgeheim',
     connectionSecretStored: 'Er is een geheim opgeslagen. Laat dit leeg om het te behouden.',
+    connectionSecretNeededAgain:
+      'Het adres of het client-ID is gewijzigd, dus vul het clientgeheim opnieuw in. Het opgeslagen geheim wordt alleen gebruikt waarvoor het is ingevuld.',
     connectionSecretMissing: 'Nog geen geheim opgeslagen, dus deze installatie kan niet gelezen worden.',
     connectionSecretWriteOnly: 'Een opgeslagen geheim kan vervangen worden, maar nooit meer uitgelezen.',
     // de vijf uitkomsten, geformuleerd als wat je eraan kunt doen in plaats van als foutcodes
@@ -481,6 +483,9 @@ export default {
     remoteContentLoading: '%0% wordt geladen',
     remoteContentNotUsable: '%0% kan niet geopend worden: %1%.',
     remoteContentLoadFailed: '%0% is niet volledig geladen.',
+    remoteContentUnprotected:
+      '%0% is niet geopend, omdat dit venster niet het beleid kreeg dat voorkomt dat content van een andere site hier code uitvoert. Mogelijk verwijdert een proxy of CDN voor deze site de header Content-Security-Policy.',
+    remoteContentLeft: 'De pagina in dit venster is herladen of verlaten, dus het toont %0% niet meer.',
     remoteContentLeaked:
       'Sommige verzoeken kwamen bij deze installatie uit in plaats van bij %0%, dus wat hier zou verschijnen is mogelijk niet de content van %0%.',
     remoteContentVersionTitle: 'Andere Umbraco-versie',
