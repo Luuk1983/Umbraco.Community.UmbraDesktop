@@ -469,6 +469,8 @@ export default {
     connectionClientId: 'Client ID',
     connectionClientSecret: 'Client secret',
     connectionSecretStored: 'A secret is stored. Leave this blank to keep it.',
+    connectionSecretNeededAgain:
+      'The address or client ID has changed, so enter the client secret again. The stored one is only used where it was entered for.',
     connectionSecretMissing: 'No secret stored yet, so this instance cannot be read.',
     connectionSecretWriteOnly: 'Once saved, a secret can be replaced but never read back.',
     // the five outcomes, worded as what to do about them rather than as error codes
@@ -499,6 +501,9 @@ export default {
     remoteContentLoading: 'Loading %0%',
     remoteContentNotUsable: "%0% can't be opened: %1%.",
     remoteContentLoadFailed: '%0% did not finish loading.',
+    remoteContentUnprotected:
+      '%0% was not opened, because this window did not get the policy that stops another site’s content from running code here. A proxy or CDN in front of this site may be removing the Content-Security-Policy header.',
+    remoteContentLeft: 'The page in this window was reloaded or left, so it no longer shows %0%.',
     remoteContentLeaked:
       "Some requests reached this instance instead of %0%, so what would be shown here may not be %0%'s content.",
     remoteContentVersionTitle: 'Different Umbraco version',

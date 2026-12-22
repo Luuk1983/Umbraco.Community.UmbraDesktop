@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
@@ -17,9 +18,15 @@ public sealed class ConnectionsComposer : IComposer
         // Named, for the timeout. HttpClient defaults to 100 seconds, and with two calls per
         // connection a single unreachable host could hold the status screen for over three minutes
         // before saying so - see DesktopConnectionHttpClient.
-        builder.Services.AddHttpClient(
-            DesktopConnectionHttpClient.Name,
-            client => client.Timeout = DesktopConnectionHttpClient.Timeout);
+        //
+        // And no redirects. A connected instance would otherwise choose which address this server
+        // calls next, including ones only this server can reach, and the proxy would show the answer.
+        // Nothing that worked depends on them: .NET drops the token when it follows one.
+        builder.Services
+            .AddHttpClient(
+                DesktopConnectionHttpClient.Name,
+                client => client.Timeout = DesktopConnectionHttpClient.Timeout)
+            .UseSocketsHttpHandler((handler, _) => handler.AllowAutoRedirect = false);
 
         // All singletons, and the token provider is the reason. Its cache is the only thing keeping
         // a status screen over eight connections from re-authenticating on every request, and a
@@ -31,5 +38,8 @@ public sealed class ConnectionsComposer : IComposer
         builder.Services.AddSingleton<DesktopConnectionApiClient>();
         builder.Services.AddSingleton<DesktopConnectionStatusService>();
         builder.Services.AddSingleton<DesktopConnectionProxy>();
+
+        // The script policy on the page the remote content viewer's frame loads.
+        builder.Services.AddTransient<IStartupFilter, RemoteViewerFramePolicy>();
     }
 }

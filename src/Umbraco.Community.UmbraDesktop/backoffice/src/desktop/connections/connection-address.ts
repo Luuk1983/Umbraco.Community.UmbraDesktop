@@ -32,3 +32,27 @@ export function isUsableConnectionAddress(value: string): boolean {
   // on an internal network may well not be on TLS.
   return url.protocol === 'https:' || url.protocol === 'http:';
 }
+
+/** The part of a connection that decides where its credentials go. */
+export interface ConnectionDestination {
+  /** The address, as typed or as stored. */
+  baseUrl: string;
+  /** The API user's client ID. */
+  clientId: string;
+}
+
+/**
+ * Whether two versions of a connection send its credentials to the same place.
+ *
+ * A stored secret belongs to the address and client ID it was entered for, so the server refuses to
+ * keep it when either changes (`DesktopConnection.HasSameDestinationAs`). The editor asks the same
+ * question to say so before saving. The path counts and the spelling does not, as on the server.
+ * @param a One version.
+ * @param b The other.
+ * @returns True when a secret for one may be used for the other. An address that cannot be used matches nothing.
+ */
+export function isSameConnectionDestination(a: ConnectionDestination, b: ConnectionDestination): boolean {
+  if (!isUsableConnectionAddress(a.baseUrl) || !isUsableConnectionAddress(b.baseUrl)) return false;
+  const normal = (address: string) => new URL(`${address.trim().replace(/\/+$/, '')}/`).href;
+  return normal(a.baseUrl) === normal(b.baseUrl) && a.clientId.trim() === b.clientId.trim();
+}

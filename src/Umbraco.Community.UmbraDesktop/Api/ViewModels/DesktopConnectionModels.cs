@@ -31,7 +31,7 @@ public sealed record DesktopConnectionResponseModel(
 /// <param name="ClientSecret">
 /// The secret to store, or <c>null</c> to keep whichever is already stored. Null has to mean
 /// unchanged rather than empty: the browser is never given the secret, so it cannot send one back
-/// when the user only edited a name.
+/// when the user only edited a name. Required again when the address or the client id changes.
 /// </param>
 public sealed record DesktopConnectionRequestModel(
     string Name,

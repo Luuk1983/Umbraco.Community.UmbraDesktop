@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing';
-import { isUsableConnectionAddress } from './connection-address';
+import { isSameConnectionDestination, isUsableConnectionAddress } from './connection-address';
 
 describe('connection address', () => {
   it('accepts an ordinary web address', () => {
@@ -43,5 +43,35 @@ describe('connection address', () => {
     expect(isUsableConnectionAddress('ftp://example.com')).to.equal(false);
     expect(isUsableConnectionAddress('file:///c:/temp')).to.equal(false);
     expect(isUsableConnectionAddress('javascript:alert(1)')).to.equal(false);
+  });
+});
+
+describe('connection destination', () => {
+  const stored = { baseUrl: 'https://client-a.example.com', clientId: 'umbraco-back-office-desktop' };
+
+  it('is the same however the address is spelled', () => {
+    for (const baseUrl of ['https://client-a.example.com/', ' https://CLIENT-A.example.com ', 'https://client-a.example.com:443']) {
+      expect(isSameConnectionDestination(stored, { ...stored, baseUrl }), baseUrl).to.equal(true);
+    }
+  });
+
+  it('ignores whitespace around the client ID, which is trimmed before it is saved', () => {
+    expect(isSameConnectionDestination(stored, { ...stored, clientId: ` ${stored.clientId} ` })).to.equal(true);
+  });
+
+  it('is another one with another scheme, host, port, path or client ID', () => {
+    for (const baseUrl of [
+      'http://client-a.example.com',
+      'https://elsewhere.example.com',
+      'https://client-a.example.com:8443',
+      'https://client-a.example.com/other',
+    ]) {
+      expect(isSameConnectionDestination(stored, { ...stored, baseUrl }), baseUrl).to.equal(false);
+    }
+    expect(isSameConnectionDestination(stored, { ...stored, clientId: 'umbraco-back-office-other' })).to.equal(false);
+  });
+
+  it('is never the same when an address cannot be used', () => {
+    expect(isSameConnectionDestination(stored, { ...stored, baseUrl: 'https://' })).to.equal(false);
   });
 });
