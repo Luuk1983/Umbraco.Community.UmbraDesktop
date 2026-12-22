@@ -20,6 +20,11 @@ on:
       - 'release/**'
       - 'hotfix/**'
 
+# Read-only for every job. Nothing here writes to the repository, and a token that cannot write is one
+# less thing a compromised dependency's install script could use.
+permissions:
+  contents: read
+
 jobs:
   # What ships. Kept identical to the release by sharing one composite action, because the way this
   # goes wrong is a workflow that does not know about a package: the Entertainment add-on existed
@@ -28,17 +33,19 @@ jobs:
     name: Packages
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # Full history needed for MinVer
 
       - uses: ./.github/actions/build-packages
 
       - name: Upload package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nuget-packages
-          path: ./artifacts/*.nupkg
+          path: |
+            ./artifacts/*.nupkg
+            ./artifacts/sbom/*.cdx.json
           retention-days: 7
 
   # Everything else: the test instance and the C# test project, built as one solution. A separate
@@ -51,22 +58,22 @@ jobs:
     name: Solution
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: global.json # .NET 11, which Umbraco 19 needs, is pinned there
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: src/Umbraco.Community.UmbraDesktop/package.json
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24' # @umbraco-cms/backoffice 19 requires node >=24.13
           cache: pnpm
@@ -79,7 +86,7 @@ jobs:
             src/Umbraco.Community.UmbraDesktop.Media/pnpm-lock.yaml
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.nuget/packages
           key: nuget-solution-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
@@ -113,15 +120,15 @@ jobs:
     name: Frontend on the latest Umbraco 19
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: src/Umbraco.Community.UmbraDesktop/package.json
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24' # @umbraco-cms/backoffice 19 requires node >=24.13
           cache: pnpm
