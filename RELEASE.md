@@ -158,9 +158,13 @@ One branch per Umbraco major, as Umbraco-CMS does it
      without a release, so this is done from the command line or GitHub Desktop, and the owner
      asks Claude to do it.
 4. `.github/workflows/publish.yml` does the rest: every frontend, every test suite, the C# tests,
-   every pack, a payload check and NuGet trusted publishing. It never creates a GitHub release,
+   every pack, a payload check, an SBOM per package and NuGet trusted publishing. **The owner
+   approves the run before it publishes** (see Owner-only steps). It never creates a GitHub release,
    whichever way the tag was made, so a release exists only when someone made one in step 3. It
-   also does not attach the packages to that release; they are on nuget.org.
+   also does not attach the packages to that release; they are on nuget.org. It does attach the
+   SBOMs (`<package id>.<version>.cdx.json`) to that release when there is one, and keeps them on the
+   run either way. A tag with no release has its SBOMs on the run only, which GitHub deletes after
+   90 days.
 5. Merge the release branch into its trunk straight away, with a pull request, and for a 17 release
    merge `v17/main` up into `main` too. The Marketplace reads
    the listing files from `main`'s root and their screenshot URLs point at `main`, so until this
@@ -214,14 +218,21 @@ Nothing in CI can do these.
   brand-new ID even under a matching pattern. Nothing to do per package. Re-check this only if the
   workflow file is renamed, the `production` environment is dropped, or the pattern is narrowed.
 
-  **Publishing works from any branch, on purpose.** The `production` environment carries no
-  required reviewers, no wait timer and no deployment branch policy, and `publish.yml` does not
-  check that the tagged commit is on `main`. That looks like an oversight and is not: a hotfix may
-  have to ship from its own branch, and any of those restrictions would block exactly the release
-  you would most want out quickly. The environment exists to satisfy the trusted-publishing policy's
-  environment claim, not as an approval gate. The `v*.*.*` tag pattern is the guard, which is
-  specific enough that publishing by accident means pushing a genuinely release-shaped tag, and the
-  build action refuses a tag whose major is not the branch's Umbraco major (see Versioning).
+  **Every publish waits for the owner's approval, from any branch.** Since 2026-12-21 the
+  `production` environment has the owner as a required reviewer, and a deployment rule that only
+  lets `v*` tags deploy to it. A publish run stops at the publish job until the owner opens the run
+  and approves it (**Review deployments**), and nothing reaches nuget.org before that. Self-review is
+  allowed, since there is one maintainer. Prerelease tags are often pushed by Claude on request, and
+  this is what puts a person between any tag and a published package: an agent's instructions say
+  never to publish, and this is what enforces it.
+
+  Until then the environment deliberately had no rules, so that nothing could hold up a hotfix. The
+  tag rule still allows a tag on any branch, so a hotfix ships from its own branch as before, and
+  the build action refuses a tag whose major is not the branch's Umbraco major (see Versioning). The
+  cost is the approval itself: one click per tag, three for a fix on every major, and a release that
+  waits when the owner is away. Removing the reviewer in the environment's settings undoes this and
+  touches nothing else. The reasoning is in
+  [`docs/design/2026-12-21-security-hardening-design.md`](docs/design/2026-12-21-security-hardening-design.md).
 - **Screenshots.** Need a running backoffice and a login, which is why they are always the last
   thing. The host's live in `docs/screenshots/`, and each add-on's in its own
   `docs/screenshots/` since #78 split the docs, the way an external add-on's would. The READMEs and docs reference them by relative path,
@@ -401,7 +412,47 @@ The dry run of `run.mjs` against the real feed with no key, and the tool's tests
 `tools/umbracoffee-feed`, also run by the build action), are the checks that exist. The workflow
 itself has not run on GitHub yet.
 
+## Security settings
+
+What the repository has switched on, so it is not switched off by accident. All of it is in the
+repository settings, under **Advanced Security**, and none of it is in a file:
+
+- **Private vulnerability reporting**, which [`SECURITY.md`](SECURITY.md) tells reporters to use.
+- **Dependabot alerts and security updates.** GitHub raises both on the default branch only, so a
+  fix for 17 or 18 is a backport by hand, like any other security fix.
+- **Secret scanning and push protection.**
+- **CodeQL**, default setup: C#, JavaScript and TypeScript, and the workflows.
+
+**Handling an alert.** First ask whether it reaches what ships. The only npm code in any package is
+Fabric.js, so an npm alert is almost always build or test tooling.
+- If `pnpm update` in the affected package (refreshing its lock file within the existing ranges) gives
+  a patched version, do that, and the alert closes when the change reaches `main`. Never let it move
+  `@umbraco-cms/backoffice` or `@umbraco-ui/uui` off the floor.
+- If a parent pins the old version exactly, dismiss it as **tolerable risk** and name the parent.
+  The usual parents are the backoffice at the floor (dompurify, tiptap), its peer the OpenAPI client
+  generator (cross-spawn, js-yaml, semver), and the test runner's Chrome download (extract-zip,
+  basic-ftp). Never override a backoffice dependency to clear one: the tests would then run against a
+  backoffice that is not the floor.
+- A CodeQL CSRF warning on a Management API controller is core's model: the token cookie is
+  `SameSite=Strict`, as on every core controller.
+
+The first triage, on 2026-12-21, is in the design doc below, §5.
+
+Every action in `.github` is pinned to a commit SHA with its version in a comment, so a moved tag
+cannot change what a release runs. `.github/dependabot.yml` updates them monthly, against
+`v17/main`; it says why npm and NuGet get no version updates. The CycloneDX tool the SBOM step
+installs is pinned in `.github/actions/build-packages` and updated by hand.
+
 ## Traps this repository has actually hit
+
+- **The SBOMs are written from the packed projects and the bundle, not from lock files.**
+  `tools/sbom` runs CycloneDX's .NET tool per package, leaves out the `PrivateAssets="all"`
+  references that never reach a consumer, gives the sibling packages the release's version (MinVer
+  does not version a project it is only reading), and adds the npm packages the Media add-on's
+  licence check found in its bundle. A generic SBOM action finds nothing here: it reads .NET
+  dependencies from lock files or build output only. If the step fails, read the SBOM it wrote,
+  not only the log, because a wrong one passes too. **Immutable releases** (a repository setting,
+  off) would stop the SBOMs being attached after a release is published.
 
 - **A package with no frontend installs cleanly and does nothing.** `wwwroot/App_Plugins/` is Vite
   output and is **gitignored**, so a clean checkout that runs `dotnet pack` without `pnpm run build`

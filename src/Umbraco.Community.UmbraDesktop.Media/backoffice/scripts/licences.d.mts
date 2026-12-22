@@ -23,3 +23,22 @@ export declare function licenceProblems(packages: BundledPackage[], notices: str
 
 /** The `/*!` comment that heads a chunk with its packages' notices. */
 export declare function noticeBanner(packages: BundledPackage[]): string;
+
+/** An npm package as a CycloneDX component, for the release's SBOM. */
+export interface SbomComponent {
+  /** Always a library. */
+  type: 'library';
+  /** Its id within the SBOM, which is its package URL. */
+  'bom-ref': string;
+  /** Its name, with its scope. */
+  name: string;
+  /** Its version. */
+  version: string;
+  /** Its npm package URL, with a scope's `@` encoded. */
+  purl: string;
+  /** Its `license` field as one SPDX expression. */
+  licenses: Array<{ expression: string }>;
+}
+
+/** The bundle's npm packages as CycloneDX components, sorted by name. */
+export declare function sbomComponents(packages: BundledPackage[]): SbomComponent[];
