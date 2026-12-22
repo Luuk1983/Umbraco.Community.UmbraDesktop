@@ -52,8 +52,22 @@ public sealed class DesktopConnectionTokenProvider(
     /// </remarks>
     private static readonly TimeSpan ExpiryMargin = TimeSpan.FromSeconds(30);
 
-    /// <summary>Cached tokens by connection id, with the instant each stops being usable.</summary>
-    private readonly ConcurrentDictionary<Guid, (string AccessToken, DateTimeOffset UsableUntil)> _tokens = new();
+    /// <summary>
+    /// Cached tokens by what they were issued for, with the instant each stops being usable.
+    /// </summary>
+    /// <remarks>
+    /// The address and client id are part of the key, not only the connection's id, so a token cannot
+    /// be sent anywhere but where it came from. <see cref="Invalidate"/> alone does not guarantee that:
+    /// a token request in flight while the connection is saved stores its token afterwards, and on a
+    /// load-balanced site the other servers are never told of the save.
+    /// </remarks>
+    private readonly ConcurrentDictionary<TokenKey, (string AccessToken, DateTimeOffset UsableUntil)> _tokens = new();
+
+    /// <summary>What a token was issued for.</summary>
+    /// <param name="ConnectionId">The connection's id.</param>
+    /// <param name="Address">The address that issued it, in its normal form.</param>
+    /// <param name="ClientId">The API user's client id.</param>
+    private readonly record struct TokenKey(Guid ConnectionId, string Address, string ClientId);
 
     /// <summary>
     /// Gets a usable access token for a connection, reusing the cached one when it is still good.
@@ -65,52 +79,62 @@ public sealed class DesktopConnectionTokenProvider(
         DesktopConnection connection,
         CancellationToken cancellationToken)
     {
-        if (_tokens.TryGetValue(connection.Id, out var cached) && cached.UsableUntil > timeProvider.GetUtcNow())
+        // The token exchange reaches a connection's address before any read does, so an address
+        // that will not parse is refused here first. Same reasoning as the read client.
+        if (DesktopConnectionUri.TryResolve(connection.BaseUrl, TokenEndpointPath, out var tokenEndpoint) is false
+            || DesktopConnectionUri.Normalise(connection.BaseUrl) is not { } address)
+        {
+            return new DesktopConnectionTokenAttempt(DesktopConnectionStatus.Unreachable, null);
+        }
+
+        var key = new TokenKey(connection.Id, address, connection.ClientId);
+        if (_tokens.TryGetValue(key, out var cached) && cached.UsableUntil > timeProvider.GetUtcNow())
         {
             return new DesktopConnectionTokenAttempt(DesktopConnectionStatus.Ok, cached.AccessToken);
         }
 
-        var clientSecret = store.GetClientSecret(connection.Id);
+        var clientSecret = store.GetClientSecretFor(connection);
         if (clientSecret is null)
         {
             return new DesktopConnectionTokenAttempt(DesktopConnectionStatus.NotConfigured, null);
         }
 
-        return await RequestTokenAsync(connection, clientSecret, cancellationToken);
+        return await RequestTokenAsync(key, tokenEndpoint, clientSecret, cancellationToken);
     }
 
     /// <summary>
-    /// Drops a connection's cached token.
+    /// Drops a connection's cached tokens, whatever address they were issued by.
     /// </summary>
     /// <remarks>
     /// Called when a request comes back 401, so the retry authenticates afresh rather than resending
-    /// the token that was just refused.
+    /// the token that was just refused, and whenever a connection is saved or deleted.
     /// </remarks>
     /// <param name="connectionId">The connection whose token should be discarded.</param>
-    public void Invalidate(Guid connectionId) => _tokens.TryRemove(connectionId, out _);
+    public void Invalidate(Guid connectionId)
+    {
+        foreach (var key in _tokens.Keys.Where(key => key.ConnectionId == connectionId))
+        {
+            _tokens.TryRemove(key, out _);
+        }
+    }
 
     /// <summary>Performs the client credentials exchange and caches whatever comes back.</summary>
-    /// <param name="connection">The connection to authenticate against.</param>
+    /// <param name="key">What the token is for, and what it is cached under.</param>
+    /// <param name="tokenEndpoint">The remote's token endpoint.</param>
     /// <param name="clientSecret">The stored secret, already decrypted.</param>
     /// <param name="cancellationToken">Cancels the exchange.</param>
     /// <returns>The token, or the reason there is not one.</returns>
     private async Task<DesktopConnectionTokenAttempt> RequestTokenAsync(
-        DesktopConnection connection,
+        TokenKey key,
+        Uri tokenEndpoint,
         string clientSecret,
         CancellationToken cancellationToken)
     {
-        // The token exchange reaches a connection's address before any read does, so an address
-        // that will not parse is refused here first. Same reasoning as the read client.
-        if (DesktopConnectionUri.TryResolve(connection.BaseUrl, TokenEndpointPath, out var tokenEndpoint) is false)
-        {
-            return new DesktopConnectionTokenAttempt(DesktopConnectionStatus.Unreachable, null);
-        }
-
         using var client = httpClientFactory.CreateClient(DesktopConnectionHttpClient.Name);
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "client_credentials",
-            ["client_id"] = connection.ClientId,
+            ["client_id"] = key.ClientId,
             ["client_secret"] = clientSecret,
         });
 
@@ -153,7 +177,7 @@ public sealed class DesktopConnectionTokenProvider(
                 ? TimeSpan.FromSeconds(expiresInSeconds)
                 : TimeSpan.FromMinutes(1);
 
-            _tokens[connection.Id] = (accessToken, timeProvider.GetUtcNow() + lifetime - ExpiryMargin);
+            _tokens[key] = (accessToken, timeProvider.GetUtcNow() + lifetime - ExpiryMargin);
 
             return new DesktopConnectionTokenAttempt(DesktopConnectionStatus.Ok, accessToken);
         }

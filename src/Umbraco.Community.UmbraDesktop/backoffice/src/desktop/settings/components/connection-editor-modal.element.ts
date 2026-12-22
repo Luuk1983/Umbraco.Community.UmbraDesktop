@@ -2,7 +2,7 @@ import type {
   UmbraDesktopConnectionEditorModalData,
   UmbraDesktopConnectionEditorModalValue,
 } from '../modal-tokens';
-import { isUsableConnectionAddress } from '../../connections/connection-address';
+import { isSameConnectionDestination, isUsableConnectionAddress } from '../../connections/connection-address';
 import { css, customElement, html, nothing, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbModalBaseElement } from '@umbraco-cms/backoffice/modal';
 
@@ -29,7 +29,8 @@ const BLANK: UmbraDesktopConnectionEditorModalValue = {
  *
  * The secret is write-only throughout: never loaded, never rendered, and an empty box on an existing
  * connection means keep what is stored rather than clear it, which is the only possible reading
- * since the browser was never given the value it would otherwise be sending back.
+ * since the browser was never given the value it would otherwise be sending back. The exception is a
+ * changed address or client ID: the stored secret belongs to the old ones, so it is asked for again.
  */
 @customElement('umbradesktop-connection-editor-modal')
 export class UmbraDesktopConnectionEditorModalElement extends UmbModalBaseElement<
@@ -70,8 +71,8 @@ export class UmbraDesktopConnectionEditorModalElement extends UmbModalBaseElemen
   /**
    * Whether the form can be submitted.
    *
-   * The secret is deliberately not required. On an existing connection an empty box means keep the
-   * stored one, and on a new connection it means the connection is saved unconfigured, which the
+   * The secret is usually not required. On an existing connection an empty box means keep the
+   * stored one, unless its credentials would go somewhere new, and on a new connection it means the connection is saved unconfigured, which the
    * list then says out loud - that is a reasonable thing to want when the client has not sent the
    * credentials over yet.
    */
@@ -80,7 +81,20 @@ export class UmbraDesktopConnectionEditorModalElement extends UmbModalBaseElemen
       this._draft.name.trim() !== ''
       && isUsableConnectionAddress(this._draft.baseUrl)
       && this._draft.clientId.trim() !== ''
+      && (this.#secretNeededAgain === false || (this._draft.clientSecret ?? '').trim() !== '')
     );
+  }
+
+  /**
+   * Whether the stored secret cannot be kept, because the address or client ID is no longer the one it
+   * was entered for. The server refuses such a save; this says it while the field is in view. A
+   * half-typed address does not count, as the message under that field already says what is wrong.
+   */
+  get #secretNeededAgain(): boolean {
+    const stored = this.data?.connection;
+    if (!stored || this._hasClientSecret === false) return false;
+    if (isUsableConnectionAddress(this._draft.baseUrl) === false) return false;
+    return isSameConnectionDestination(stored, this._draft) === false;
   }
 
   /**
@@ -192,11 +206,13 @@ export class UmbraDesktopConnectionEditorModalElement extends UmbModalBaseElemen
             @input=${(event: Event) => this.#edit('clientSecret', (event.target as HTMLInputElement).value)}
           ></uui-input>
           <p class="hint">${this.localize.term('umbraDesktop_connectionClientSecretAbout')}</p>
-          <p class="hint">
-            ${this._hasClientSecret
-              ? this.localize.term('umbraDesktop_connectionSecretStored')
-              : this.localize.term('umbraDesktop_connectionSecretWriteOnly')}
-          </p>
+          ${this.#secretNeededAgain
+            ? html`<p class="hint error">${this.localize.term('umbraDesktop_connectionSecretNeededAgain')}</p>`
+            : html`<p class="hint">
+                ${this._hasClientSecret
+                  ? this.localize.term('umbraDesktop_connectionSecretStored')
+                  : this.localize.term('umbraDesktop_connectionSecretWriteOnly')}
+              </p>`}
         </section>
 
         <uui-button

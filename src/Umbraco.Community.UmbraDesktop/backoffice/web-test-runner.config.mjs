@@ -48,7 +48,31 @@ function touchPlugin() {
   };
 }
 
+/**
+ * Stands in for the server's half of the remote viewer's protection, for `src/desktop/remote-viewer`.
+ *
+ * The real page is core's backoffice page, sent with a Content-Security-Policy when its address
+ * carries the viewer's marker (`RemoteViewerFramePolicy.cs`). Here the frame fixture plays that page,
+ * under its own address and under the backoffice's. The cookie plays something between the server and
+ * the browser that strips the header.
+ * @param {import('koa').Context} ctx The request.
+ * @param {() => Promise<void>} next Serves it.
+ */
+async function remoteFramePolicy(ctx, next) {
+  const marked = ctx.query.umbraDesktopRemote !== undefined;
+  const stripped = ctx.cookies.get('remote-frame-policy') === 'stripped';
+  if (ctx.path === '/umbraco/section/content') ctx.url = '/src/desktop/remote-viewer/frame-fixture.html';
+  await next();
+  // The runner marks everything it serves as cacheable, which would hand one test the page another
+  // test fetched under the other cookie.
+  if (marked) ctx.vary('Cookie');
+  if (marked && !stripped) {
+    ctx.set('Content-Security-Policy', "script-src 'self' 'nonce-fixture'; object-src 'none'; base-uri 'self'");
+  }
+}
+
 export default {
+  middleware: [remoteFramePolicy],
   files: ['src/**/*.test.ts'],
   nodeResolve: true,
   // `tsconfig` is what carries `experimentalDecorators` through to esbuild. Without it Lit's
