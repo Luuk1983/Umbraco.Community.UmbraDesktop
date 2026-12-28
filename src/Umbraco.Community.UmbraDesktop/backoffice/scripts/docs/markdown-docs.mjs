@@ -240,10 +240,13 @@ const OWN_FILE_URL =
  * @param {(path: string) => boolean} input.exists Whether a file or directory exists.
  * @param {(path: string) => string | undefined} input.productOf The product a published page
  *   belongs to, or undefined for a file that is not published (a design doc, a README).
+ * @param {{ file: string, line: number, target: string }[]} [input.helpTargets] The pages the code
+ *   opens Help at, as `product/page/heading`. Help falls back to a front page for one that is gone,
+ *   so nobody would notice it broke.
  * @returns {{ file: string, line: number, message: string }[]} Every problem found, in file
  *   order.
  */
-export function checkDocs({ files, exists, productOf }) {
+export function checkDocs({ files, exists, productOf, helpTargets = [] }) {
   const problems = [];
   const anchorCache = new Map();
   const idOwners = new Map();
@@ -310,6 +313,16 @@ export function checkDocs({ files, exists, productOf }) {
       if (anchor !== undefined && anchor !== '' && files.has(resolved) && !anchorsOf(resolved).has(anchor)) {
         problems.push({ file, line, message: `links to #${anchor} in ${resolved}, which has no such heading` });
       }
+    }
+  }
+
+  for (const { file, line, target } of helpTargets) {
+    const [product, id, anchor] = target.split('/');
+    const page = idOwners.get(`${product}\n${id}`);
+    if (page === undefined) {
+      problems.push({ file, line, message: `opens Help at ${target}, which is no published page` });
+    } else if (anchor !== undefined && !anchorsOf(page).has(anchor)) {
+      problems.push({ file, line, message: `opens Help at #${anchor} in ${page}, which has no such heading` });
     }
   }
   return problems;

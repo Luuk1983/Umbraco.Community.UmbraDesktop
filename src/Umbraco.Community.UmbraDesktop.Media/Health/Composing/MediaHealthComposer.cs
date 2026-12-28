@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,7 @@ using Umbraco.Cms.Core.IO;
 using Umbraco.Cms.Core.Notifications;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Infrastructure.Migrations.Notifications;
+using Umbraco.Community.UmbraDesktop.Configuration;
 using Umbraco.Community.UmbraDesktop.Media.Health.Data;
 using Umbraco.Extensions;
 
@@ -40,7 +42,23 @@ public sealed class MediaHealthComposer : IComposer
         builder.Services.AddSingleton<IMediaLibraryReader>(provider => new UmbracoMediaLibraryReader(
             provider.GetRequiredService<IMediaService>(),
             provider.GetRequiredService<IRelationService>(),
-            provider.GetRequiredService<MediaFileManager>().FileSystem));
+            provider.GetRequiredService<MediaFileManager>().FileSystem,
+            new UmbracoContentReader(
+                provider.GetRequiredService<IContentService>(),
+                provider.GetRequiredService<IMemberService>(),
+                provider.GetRequiredService<IMemberTypeService>()),
+            new UmbracoOutsideUseReader(
+                provider.GetRequiredService<IKeyValueService>(),
+                provider.GetRequiredService<IUserDataService>(),
+                provider.GetRequiredService<IDataTypeService>(),
+                provider.GetRequiredService<IMediaHealthDatabase>(),
+                provider.GetRequiredService<IOptions<UmbraDesktopOptions>>(),
+                provider.GetRequiredService<ILogger<UmbracoOutsideUseReader>>()),
+            new SiteFileReader(
+                provider.GetRequiredService<IWebHostEnvironment>().ContentRootFileProvider,
+                provider.GetRequiredService<IWebHostEnvironment>().WebRootFileProvider,
+                provider.GetRequiredService<MediaFileManager>().FileSystem.GetUrl(string.Empty),
+                provider.GetRequiredService<ILogger<SiteFileReader>>())));
         builder.Services.AddSingleton<IMediaDiskScanner>(provider => new MediaDiskScanner(provider.GetRequiredService<MediaFileManager>().FileSystem));
         builder.Services.AddSingleton<IMediaOrphanDeleter>(provider => new MediaOrphanDeleter(
             provider.GetRequiredService<MediaFileManager>().FileSystem,

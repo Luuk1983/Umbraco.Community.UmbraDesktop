@@ -17,6 +17,7 @@ export const REASONS: Record<string, WordKey> = {
   NotFound: 'healthReasonNotFound',
   NowOwned: 'healthReasonNowOwned',
   Kept: 'healthReasonKept',
+  NotListed: 'healthReasonNotListed',
   denied: 'healthReasonDenied',
   failed: 'healthReasonFailed',
 };

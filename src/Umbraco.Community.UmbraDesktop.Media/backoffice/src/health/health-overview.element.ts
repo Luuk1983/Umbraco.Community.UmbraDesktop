@@ -10,6 +10,7 @@ import { formatBytes } from '../transfers/transfers-model.js';
 import { wordsOf } from '../shared/words.js';
 import type { WordKey } from '../shared/words.js';
 import { healthScreenStyles } from './health-styles.js';
+import './health-explain.element.js';
 
 /**
  * From this width of the overview's own, in CSS pixels, it lays the three kinds out as cards side by
@@ -150,8 +151,8 @@ export class UmbraDesktopHealthOverviewElement extends UmbLitElement {
 
   /**
    * The rows the person has ticked; every row but orphaned files to begin with. Those are deleted for
-   * good, with no recycle bin, and a file no media item owns can still be in use (a page's upload
-   * field or a form's attachment is stored the same way), so deleting them is chosen, never the default.
+   * good, with no recycle bin, and a file nothing on the site names can still be in use (a template, or
+   * a link from another site), so deleting them is chosen, never the default.
    */
   @state()
   private _ticked = new Set<HealthKind>(HEALTH_KINDS.filter((kind) => kind !== 'orphaned'));
@@ -276,6 +277,7 @@ export class UmbraDesktopHealthOverviewElement extends UmbLitElement {
         <div class="kinds">
           <div class="rows">${HEALTH_KINDS.map((kind) => (this._wide ? this.#renderCard(kind, result) : this.#renderRow(kind, result)))}</div>
           <div class="foot">
+            <umbradesktop-health-explain></umbradesktop-health-explain>
             <uui-button
               class="clean-up"
               look="primary"
@@ -714,7 +716,10 @@ export class UmbraDesktopHealthOverviewElement extends UmbLitElement {
 
       .foot {
         display: flex;
-        justify-content: flex-end;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--uui-size-space-2, 6px);
       }
 
       /* Its own section: a little air between it and the kinds' Clean up above it. */

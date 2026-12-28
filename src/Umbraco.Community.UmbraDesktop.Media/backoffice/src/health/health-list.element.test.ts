@@ -112,6 +112,20 @@ const many = () =>
   entriesOf(listsOf(Array.from({ length: PAGE_ROWS + 10 }, (_, at) => item({ key: `k${at}`, name: `Item ${at}`, used: false, usageCount: 0, sizeBytes: 100000 - at })), []));
 
 describe('the Media Cleanup list', () => {
+  /** What is listed as unused is what the check found no use for, and it says what it cannot see (design 2026-12-28 §9). */
+  it('says what the check cannot see, over the unused items and the orphaned files only', async () => {
+    const note = async (chip: HealthChip) => (await list({ chip })).root.querySelector('.blind-spots');
+    for (const chip of ['unused', 'orphaned'] as const) {
+      const shown = await note(chip);
+      expect(shown !== null, chip).to.equal(true);
+      expect(textOf(shown!)).to.contain('a package or another site may still use one');
+      expect(textOf(shown!)).to.contain('keep what is wanted');
+      expect(shown!.querySelector('umbradesktop-health-explain') !== null, 'and offers the explanation').to.equal(true);
+    }
+    expect((await note('oversized')) === null, 'an oversized image is in use').to.equal(true);
+    expect((await note('kept')) === null, 'kept').to.equal(true);
+  });
+
   it('draws a table with its header, a group row per folder and the folder’s rows under it, and no cards', async () => {
     const { root, group, row, text } = await list();
     const head = [...root.querySelectorAll('uui-table-head-cell')].map((each) => textOf(each).trim()).filter(Boolean);

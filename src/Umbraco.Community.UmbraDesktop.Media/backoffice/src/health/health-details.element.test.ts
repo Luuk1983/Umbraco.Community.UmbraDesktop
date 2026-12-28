@@ -139,7 +139,7 @@ describe('the Media Cleanup details pane', () => {
   it('shows the current row: its name, why it is listed, and the facts that decide', async () => {
     const { text, facts } = await details('hero');
     expect(text()).to.contain('banner-01.png');
-    expect(text()).to.contain('Not used on any page');
+    expect(text()).to.contain('No use found');
     const { 'Last changed': changed, ...rest } = facts();
     expect(rest).to.deep.equal({ Folder: 'Campaigns / 2023', Dimensions: '5472 × 3648', Size: formatBytes(14 * MB) });
     expect(changed, "the month and year, in the backoffice's culture").to.match(/2023/);

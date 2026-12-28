@@ -426,7 +426,7 @@ describe('the Media Health window', () => {
       browse.update({ skipped: [{ relativePath: '2/y.png', reason: 'NowOwned' }] });
       await settle();
       const notice = element.shadowRoot!.querySelector('umbradesktop-notice[name="delete"]')!;
-      expect(notice.getAttribute('body')).to.contain('2/y.png (an item owns it now)');
+      expect(notice.getAttribute('body')).to.contain('2/y.png (something uses it now)');
     });
 
     it('asks Keep… from the list or the pane in its sheet, and keeps only on Keep', async () => {

@@ -283,3 +283,34 @@ describe('checkDocs', () => {
     ).to.deep.equal([]);
   });
 });
+
+describe('checkDocs, for the help targets in the code', () => {
+  /** One product's page, with one heading. */
+  const page = { 'src/Media/docs/user/health.md': '---\nid: media-health\ntitle: Health\n---\n\n# Health\n\n## What is checked\n' };
+
+  /**
+   * Checks one target against that page.
+   * @param target The target the code opens Help at.
+   * @returns The problems, as the build prints them.
+   */
+  const check = (target: string) =>
+    checkDocs({
+      files: new Map(Object.entries(page)),
+      exists: (path: string) => path in page,
+      productOf: () => 'media',
+      helpTargets: [{ file: 'src/Media/button.ts', line: 3, target }],
+    }).map((p) => `${p.file}:${p.line} ${p.message}`);
+
+  it('passes a page, and a heading on it, that exist', () => {
+    expect(check('media/media-health')).to.deep.equal([]);
+    expect(check('media/media-health/what-is-checked')).to.deep.equal([]);
+  });
+
+  it('fails a page that is gone, so a button never lands on the wrong page', () => {
+    expect(check('media/health')).to.deep.equal(['src/Media/button.ts:3 opens Help at media/health, which is no published page']);
+  });
+
+  it('fails a heading that was renamed', () => {
+    expect(check('media/media-health/what-it-reads')).to.deep.equal(['src/Media/button.ts:3 opens Help at #what-it-reads in src/Media/docs/user/health.md, which has no such heading']);
+  });
+});
