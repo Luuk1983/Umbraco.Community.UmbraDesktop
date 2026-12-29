@@ -6,6 +6,7 @@ import { formatBytes } from '../transfers/transfers-model.js';
 import { wordsOf } from '../shared/words.js';
 import type { WordKey } from '../shared/words.js';
 import { healthScreenStyles } from './health-styles.js';
+import './health-explain.element.js';
 
 /** Each kind's line in the sheet: what happens to it, and the sentence that makes that safe. */
 const LINES: Record<HealthKind, { line: WordKey; note: WordKey }> = {
@@ -87,6 +88,7 @@ export class UmbraDesktopHealthCleanupSheetElement extends UmbLitElement {
           </div>`,
         )}
         <div class="actions">
+          <umbradesktop-health-explain></umbradesktop-health-explain>
           ${this.admin ? nothing : html`<small class="muted">${this.#words('healthSheetAdmin')}</small>`}
           <span class="space"></span>
           <uui-button look="secondary" label=${this.#words('healthCancel')} @click=${() => this.#answer('health-cleanup-cancel')}></uui-button>

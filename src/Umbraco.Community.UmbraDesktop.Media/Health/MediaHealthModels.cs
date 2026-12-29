@@ -75,13 +75,20 @@ public sealed record MediaHealthResult(
 /// <summary>How far a pass is: how much is done, of how much.</summary>
 /// <param name="Scanned">What is done.</param>
 /// <param name="Total">What there is; 0 when not known, as the disk's file count is not before the walk.</param>
-public readonly record struct MediaHealthProgress(int Scanned, int Total);
+/// <param name="Phase">The pass: the library, or the content.</param>
+public readonly record struct MediaHealthProgress(int Scanned, int Total, MediaHealthPhase Phase = MediaHealthPhase.Usage);
 
 /// <summary>Where a check is.</summary>
 public enum MediaHealthPhase
 {
     /// <summary>Reading the library and finding what is used.</summary>
     Usage,
+
+    /// <summary>
+    /// Searching the text of all content for media (design 2026-12-28 §4): the long step on a large site,
+    /// so it counts for itself.
+    /// </summary>
+    Content,
 
     /// <summary>Walking the media folder on disk.</summary>
     Disk,
@@ -132,7 +139,7 @@ public sealed record MediaHealthCheck(
     long OrphanBytes)
 {
     /// <summary>Whether the check is still going.</summary>
-    public bool IsRunning => Phase is MediaHealthPhase.Usage or MediaHealthPhase.Disk or MediaHealthPhase.Saving;
+    public bool IsRunning => Phase is MediaHealthPhase.Usage or MediaHealthPhase.Content or MediaHealthPhase.Disk or MediaHealthPhase.Saving;
 }
 
 /// <summary>What the window asks first: the check running, the last one done, and a failure since.</summary>
@@ -144,11 +151,11 @@ public sealed record MediaHealthStatus(MediaHealthCheck? Running, MediaHealthChe
 /// <summary>The library as read in one pass: what the check classifies, and what the disk scan subtracts.</summary>
 /// <param name="Folders">Every folder.</param>
 /// <param name="Items">Every item that is not a folder and not in the recycle bin, with its usage.</param>
-/// <param name="OwnedPaths">The relative path of every file an item owns, trashed items included, compared without case.</param>
+/// <param name="InUse">The files something needs, items and content in the recycle bin included.</param>
 public sealed record MediaLibrarySnapshot(
     IReadOnlyList<MediaHealthFolder> Folders,
     IReadOnlyList<MediaHealthItem> Items,
-    ISet<string> OwnedPaths);
+    MediaFilesInUse InUse);
 
 /// <summary>An item to classify: its id, and the ids of the folders above it.</summary>
 /// <param name="Id">The item's integer id, which relations name.</param>
@@ -171,8 +178,14 @@ public enum MediaOrphanSkipReason
     /// <summary>It is no longer on disk.</summary>
     NotFound,
 
-    /// <summary>A media item owns it now.</summary>
+    /// <summary>Something needs it now: a media item owns it, or a page names it.</summary>
     NowOwned,
+
+    /// <summary>
+    /// The last finished check did not list it. Only a file the check found can be deleted, whatever a
+    /// request names (design 2026-12-28 §5).
+    /// </summary>
+    NotListed,
 
     /// <summary>
     /// Someone keeps it (design §16.6), perhaps since the window asking loaded: the delete checks the

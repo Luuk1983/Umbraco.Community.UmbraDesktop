@@ -257,7 +257,9 @@ public class MediaHealthController(MediaHealthStore store, MediaKeepStore keeps,
     /// <summary>
     /// Delete orphaned files from disk, each checked again first. Administrators only. A file someone
     /// keeps is skipped as <c>Kept</c> before the deleter sees it, since a colleague may have kept it
-    /// after the window asking loaded (plan Review Focus 5).
+    /// after the window asking loaded (plan Review Focus 5). A file the last check does not list is skipped
+    /// as <c>NotListed</c>, so a request can never name a file the check found in use, or one outside the
+    /// media folder.
     /// </summary>
     /// <param name="model">The files.</param>
     /// <param name="cancellationToken">The request's token.</param>
@@ -271,13 +273,17 @@ public class MediaHealthController(MediaHealthStore store, MediaKeepStore keeps,
         var kept = await keeps.ActiveOrphanPathsAsync();
         var asked = model.RelativePaths ?? [];
         var keptSkips = asked.Where(path => kept.Contains(MediaDiskScanner.Normalize(path))).Select(path => new MediaOrphanSkip(path, MediaOrphanSkipReason.Kept)).ToList();
-        var free = asked.Where(path => !kept.Contains(MediaDiskScanner.Normalize(path))).ToList();
-        var result = free.Count > 0 ? await deleter.DeleteAsync(free, SignedInKey ?? Guid.Empty, cancellationToken) : new MediaOrphanDeleteResult([], []);
+        // The check before its list: should a newer one finish in between, the re-check only reads more.
+        var last = (await store.GetStatusAsync()).Last;
+        var listed = await store.KnownOrphanPathsAsync(asked);
+        var unlistedSkips = asked.Where(path => !kept.Contains(MediaDiskScanner.Normalize(path)) && !listed.Contains(MediaDiskScanner.Normalize(path))).Select(path => new MediaOrphanSkip(path, MediaOrphanSkipReason.NotListed)).ToList();
+        var free = asked.Where(path => !kept.Contains(MediaDiskScanner.Normalize(path)) && listed.Contains(MediaDiskScanner.Normalize(path))).ToList();
+        var result = last is not null && free.Count > 0 ? await deleter.DeleteAsync(free, last.StartedUtc, SignedInKey ?? Guid.Empty, cancellationToken) : new MediaOrphanDeleteResult([], []);
         if (result.Deleted.Count > 0)
         {
             await store.RemoveOrphansAsync(result.Deleted);
         }
 
-        return Ok(new MediaHealthDeleteResponseModel(result.Deleted, keptSkips.Concat(result.Skipped).Select(skip => new MediaHealthSkipResponseModel(skip.RelativePath, skip.Reason.ToString())).ToList()));
+        return Ok(new MediaHealthDeleteResponseModel(result.Deleted, keptSkips.Concat(unlistedSkips).Concat(result.Skipped).Select(skip => new MediaHealthSkipResponseModel(skip.RelativePath, skip.Reason.ToString())).ToList()));
     }
 }
