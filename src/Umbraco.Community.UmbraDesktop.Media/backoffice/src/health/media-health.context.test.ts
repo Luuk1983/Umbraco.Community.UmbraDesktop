@@ -293,6 +293,20 @@ describe('the Media Health context', () => {
     expect(running.map((phase) => `${phase.step} ${phase.scanned}/${phase.total}`)).to.deep.equal(['usage 0/0', 'usage 0/3', 'usage 2/3', 'disk 0/0', 'loading 0/0']);
   });
 
+  it('follows the search of the content as a step of its own', async () => {
+    const { subject, states } = context(
+      server({
+        steps: [
+          status({ running: check({ id: 2, phase: 'Content', scanned: 900, total: 3100, finishedUtc: null }) }),
+          status({ last: check({ id: 2 }) }),
+        ],
+      }),
+    );
+    await subject.check();
+    const running = states.filter((state) => state.phase.kind === 'running').map((state) => state.phase as { step: string; scanned: number; total: number });
+    expect(running.map((phase) => `${phase.step} ${phase.scanned}/${phase.total}`)).to.include('content 900/3100');
+  });
+
   it('does not start a second check while one is followed', async () => {
     const { subject, api } = context();
     const first = subject.check();

@@ -7,6 +7,7 @@ import { wordsOf } from '../shared/words.js';
 import type { WordKey } from '../shared/words.js';
 import { healthScreenStyles } from './health-styles.js';
 import './health-ring.element.js';
+import './health-explain.element.js';
 
 /** Where one of the three steps of a check is. */
 type StepState = 'waiting' | 'going' | 'done';
@@ -76,6 +77,7 @@ export class UmbraDesktopHealthStartElement extends UmbLitElement {
       <umbradesktop-health-ring empty><span class="ask">?</span></umbradesktop-health-ring>
       <h2>${this.#words('healthAsk')}</h2>
       <p class="lede">${this.#words('healthAskText')}</p>
+      <umbradesktop-health-explain></umbradesktop-health-explain>
       <div class="tiles">
         ${TILES.map(
           (tile) => html`<div class="tile">
@@ -92,20 +94,21 @@ export class UmbraDesktopHealthStartElement extends UmbLitElement {
   }
 
   /**
-   * The check running: the ring with the real progress, and the three steps. The server reads the
-   * library and finds its usage in one phase, so the first step is done once every item is read and
-   * the second runs until the disk walk starts.
+   * The check running: the ring with the real progress, and the three steps. Reading the items and
+   * searching the pages each fill the ring with a count of their own; the disk walk has none.
    * @param phase The running phase.
    */
   #renderChecking(phase: Extract<UmbraDesktopMediaHealthPhase, { kind: 'running' }>) {
     const counted = phase.total > 0;
-    const read = phase.step !== 'usage' || (counted && phase.scanned >= phase.total);
+    const reading = phase.step === 'usage';
+    // Between the last item and the first page counted, the second step is already the one at work.
+    const read = !reading || (counted && phase.scanned >= phase.total);
     const steps: Array<{ state: StepState; text: string }> = [
-      { state: read ? 'done' : 'going', text: counted ? this.#words('healthStepRead', this.#number(phase.total)) : this.#words('healthStepReadAll') },
-      { state: phase.step === 'usage' ? (read ? 'going' : 'waiting') : 'done', text: this.#words('healthStepUsage') },
+      { state: read ? 'done' : 'going', text: reading && counted ? this.#words('healthStepRead', this.#number(phase.total)) : this.#words('healthStepReadAll') },
+      { state: phase.step === 'content' || (reading && read) ? 'going' : reading ? 'waiting' : 'done', text: this.#words('healthStepUsage') },
       { state: phase.step === 'disk' ? 'going' : phase.step === 'loading' ? 'done' : 'waiting', text: this.#words('healthStepDisk') },
     ];
-    const fraction = phase.step === 'usage' && counted ? phase.scanned / phase.total : undefined;
+    const fraction = (reading || phase.step === 'content') && counted ? phase.scanned / phase.total : undefined;
     return html`<div class="checking">
       <div class="hero">
         <umbradesktop-health-ring .fraction=${fraction}>

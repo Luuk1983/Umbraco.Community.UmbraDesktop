@@ -33,11 +33,14 @@ describe('No check yet', () => {
   });
 
   it('names the three checks', async () => {
-    const { text } = await start({ kind: 'idle' }, 3);
+    const { element, text } = await start({ kind: 'idle' }, 3);
     expect(text()).to.contain('Unused items');
     expect(text()).to.contain('Orphaned files');
     expect(text()).to.contain('Oversized images');
     expect(text()).to.contain('Images over 2 MB');
+    expect(element.shadowRoot!.querySelector('umbradesktop-health-explain') !== null, 'and offers the explanation').to.equal(true);
+    expect(text(), 'found, not proven').to.contain('Media with no use found');
+    expect(text()).to.contain('Files on disk with no use found');
   });
 
   /**
@@ -80,6 +83,16 @@ describe('Checking', () => {
     expect(ring().fraction).to.be.closeTo(412 / 1284, 0.0001);
     expect(steps()).to.deep.equal(['going', 'waiting', 'waiting']);
     expect(text()).to.contain(`412 of ${number(1284)}`);
+  });
+
+  /** Searching the content takes longest on a large site, so it counts for itself (design 2026-12-28 §4). */
+  it('fills the ring again with the pages searched, the first step ticked', async () => {
+    const { element, ring, steps, text } = await start({ kind: 'running', step: 'content', scanned: 900, total: 3100 });
+    const number = (value: number) => value.toLocaleString(element.localize.lang() || undefined);
+    expect(ring().fraction).to.be.closeTo(900 / 3100, 0.0001);
+    expect(steps()).to.deep.equal(['done', 'going', 'waiting']);
+    expect(text()).to.contain(`900 of ${number(3100)}`);
+    expect(text(), 'the count is of pages, so the items step must not claim it').to.not.contain(`Reading ${number(3100)} items`);
   });
 
   it('ticks the first two steps on the disk walk, whose count is not known, and turns the ring', async () => {

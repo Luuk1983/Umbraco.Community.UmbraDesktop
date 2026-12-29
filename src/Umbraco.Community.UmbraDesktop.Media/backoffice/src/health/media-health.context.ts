@@ -9,7 +9,7 @@ import { undoOf } from '../undo/inverse.js';
 import { OPTIMIZE_SERVICE_CONTEXT } from '../shared/optimize-service.js';
 import type { OptimizeMediaRequest, OptimizeReport, OptimizeService } from '../shared/optimize-service.js';
 import { UmbraDesktopMediaHealthClient } from './health.client.js';
-import type { HealthCheck, HealthFolder, HealthItem, HealthKeep, HealthKeepDuration, HealthOrphan, HealthStatus } from './health.client.js';
+import type { HealthCheck, HealthFolder, HealthItem, HealthKeep, HealthKeepDuration, HealthOrphan, HealthServerPhase, HealthStatus } from './health.client.js';
 import { HEALTH_KINDS, barOf, isStale, listsOf, sizeOfAll } from './health-model.js';
 import type { HealthBar, HealthKind, HealthLists } from './health-model.js';
 import { entriesOf, nextAfter } from './health-grid.js';
@@ -59,8 +59,8 @@ export interface UmbraDesktopMediaHealthResult {
   keptCount: Record<HealthKind, number>;
 }
 
-/** Which part of a check runs: reading the library and its usage, walking the disk, or reading the result. */
-export type UmbraDesktopMediaHealthStep = 'usage' | 'disk' | 'loading';
+/** Which part of a check runs: reading the library, searching the content for it, walking the disk, or reading the result. */
+export type UmbraDesktopMediaHealthStep = 'usage' | 'content' | 'disk' | 'loading';
 
 /** Where the check is. */
 export type UmbraDesktopMediaHealthPhase =
@@ -969,13 +969,16 @@ function countOf(status: HealthStatus): Partial<UmbraDesktopMediaHealthState> {
   return typeof status.mediaCount === 'number' ? { mediaCount: status.mediaCount } : {};
 }
 
+/** The step the window shows for each phase the server runs in. */
+const STEPS: Partial<Record<HealthServerPhase, UmbraDesktopMediaHealthStep>> = { Usage: 'usage', Content: 'content', Disk: 'disk', Saving: 'loading' };
+
 /**
  * The window's phase for a check the server reports as running: its step and how far it is.
  * @param running The check.
  * @returns The phase.
  */
 function phaseOf(running: HealthCheck): UmbraDesktopMediaHealthPhase {
-  const step: UmbraDesktopMediaHealthStep = running.phase === 'Disk' ? 'disk' : running.phase === 'Saving' ? 'loading' : 'usage';
+  const step: UmbraDesktopMediaHealthStep = STEPS[running.phase] ?? 'usage';
   return { kind: 'running', step, scanned: running.scanned, total: running.total };
 }
 

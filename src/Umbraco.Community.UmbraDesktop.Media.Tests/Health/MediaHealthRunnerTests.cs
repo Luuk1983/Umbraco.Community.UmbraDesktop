@@ -53,7 +53,7 @@ public class MediaHealthRunnerTests : IAsyncLifetime
             return new MediaLibrarySnapshot(
                 [folder],
                 [new MediaHealthItem(Guid.NewGuid(), "Hero", "Image", "jpg", 3_000_000, folder.Key, "/Products", 1)],
-                new HashSet<string>(["abc/hero.jpg"], StringComparer.OrdinalIgnoreCase));
+                new MediaFilesInUse(["abc/hero.jpg"]));
         });
         _disk.Walk(Arg.Any<CancellationToken>()).Returns(
         [
@@ -119,6 +119,30 @@ public class MediaHealthRunnerTests : IAsyncLifetime
         Assert.Equal([MediaHealthPhase.Disk], phases);
     }
 
+    /// <summary>
+    /// Searching the content is a step of its own, with its own count, and the check still runs in it: a
+    /// phase the store does not know as running would be taken for a stopped check.
+    /// </summary>
+    [Fact]
+    public async Task Reports_the_content_pass_as_its_own_step()
+    {
+        var seen = new List<MediaHealthCheck?>();
+        _library.ReadAsync(Arg.Any<IProgress<MediaHealthProgress>>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            call.Arg<IProgress<MediaHealthProgress>>().Report(new MediaHealthProgress(100, 300, MediaHealthPhase.Content));
+            seen.Add((await _store.GetStatusAsync()).Running);
+            return new MediaLibrarySnapshot([], [], new MediaFilesInUse([]));
+        });
+        var runner = Runner();
+        await runner.StartAsync(Editor);
+
+        await _queued[0](CancellationToken.None);
+
+        var running = Assert.Single(seen);
+        Assert.Equal((MediaHealthPhase.Content, 100, 300, true), (running?.Phase, running?.Scanned, running?.Total, running?.IsRunning));
+        Assert.NotNull((await _store.GetStatusAsync()).Last);
+    }
+
     /// <summary>A reader that throws leaves a failed check, with the reason, and never a check stuck at running.</summary>
     [Fact]
     public async Task Records_a_failure()
@@ -146,7 +170,7 @@ public class MediaHealthRunnerTests : IAsyncLifetime
         {
             begun.TrySetResult();
             await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
-            return new MediaLibrarySnapshot([], [], new HashSet<string>());
+            return new MediaLibrarySnapshot([], [], new MediaFilesInUse([]));
         });
         return begun;
     }
