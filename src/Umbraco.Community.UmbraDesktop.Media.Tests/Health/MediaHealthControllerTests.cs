@@ -254,7 +254,7 @@ public class MediaHealthControllerTests : IAsyncLifetime
     {
         var check = await _store.StartAsync(Editor);
         await _store.FinishAsync(check.Id, new MediaHealthResult([], [], [new MediaHealthOrphan("a/x.jpg", "/media/a/x.jpg", 5, DateTime.UnixEpoch), new MediaHealthOrphan("b/y.jpg", "/media/b/y.jpg", 5, DateTime.UnixEpoch)]));
-        _deleter.DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Editor, Arg.Any<CancellationToken>())
+        _deleter.DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTime>(), Editor, Arg.Any<CancellationToken>())
             .Returns(new MediaOrphanDeleteResult(["a/x.jpg"], [new MediaOrphanSkip("b/y.jpg", MediaOrphanSkipReason.NowOwned)]));
 
         var ok = Assert.IsType<OkObjectResult>(await Controller().DeleteOrphans(new DeleteMediaOrphansRequestModel(["a/x.jpg", "b/y.jpg"]), CancellationToken.None));
@@ -335,7 +335,7 @@ public class MediaHealthControllerTests : IAsyncLifetime
     {
         await CheckWithAsync(Guid.NewGuid());
         await _keeps.KeepAsync(MediaKeepKind.Orphaned, ["c/news.pdf"], null, MediaKeepDuration.Always, Editor, "Edith Editor");
-        _deleter.DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Editor, Arg.Any<CancellationToken>())
+        _deleter.DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTime>(), Editor, Arg.Any<CancellationToken>())
             .Returns(new MediaOrphanDeleteResult(["d/x.jpg"], []));
 
         var ok = Assert.IsType<OkObjectResult>(await Controller().DeleteOrphans(new DeleteMediaOrphansRequestModel(["/C/News.pdf", "d/x.jpg"]), CancellationToken.None));
@@ -343,7 +343,36 @@ public class MediaHealthControllerTests : IAsyncLifetime
         var result = Assert.IsType<MediaHealthDeleteResponseModel>(ok.Value);
         Assert.Equal(["d/x.jpg"], result.Deleted);
         Assert.Equal(("/C/News.pdf", "Kept"), (Assert.Single(result.Skipped).RelativePath, Assert.Single(result.Skipped).Reason));
-        await _deleter.Received(1).DeleteAsync(Arg.Is<IReadOnlyList<string>>(paths => paths.SequenceEqual(new[] { "d/x.jpg" })), Editor, Arg.Any<CancellationToken>());
+        await _deleter.Received(1).DeleteAsync(Arg.Is<IReadOnlyList<string>>(paths => paths.SequenceEqual(new[] { "d/x.jpg" })), Arg.Any<DateTime>(), Editor, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Only a file the last check listed can be deleted, whatever the request names: anything else, a file
+    /// in use or a path out of the media folder, never reaches the deleter (design 2026-12-28 §5).
+    /// </summary>
+    [Fact]
+    public async Task Delete_refuses_a_file_the_check_did_not_list()
+    {
+        await CheckWithAsync(Guid.NewGuid());
+        var started = (await _store.GetStatusAsync()).Last!.StartedUtc;
+        _deleter.DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTime>(), Editor, Arg.Any<CancellationToken>())
+            .Returns(new MediaOrphanDeleteResult(["d/x.jpg"], []));
+
+        var ok = Assert.IsType<OkObjectResult>(await Controller().DeleteOrphans(new DeleteMediaOrphansRequestModel(["a/old.jpg", "../web.config", "/D/X.jpg"]), CancellationToken.None));
+
+        var result = Assert.IsType<MediaHealthDeleteResponseModel>(ok.Value);
+        Assert.Equal([("a/old.jpg", "NotListed"), ("../web.config", "NotListed")], result.Skipped.Select(skip => (skip.RelativePath, skip.Reason)));
+        await _deleter.Received(1).DeleteAsync(Arg.Is<IReadOnlyList<string>>(paths => paths.SequenceEqual(new[] { "/D/X.jpg" })), started, Editor, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Before any check there is no list, so nothing can be deleted.</summary>
+    [Fact]
+    public async Task Delete_refuses_everything_before_a_check()
+    {
+        var ok = Assert.IsType<OkObjectResult>(await Controller().DeleteOrphans(new DeleteMediaOrphansRequestModel(["d/x.jpg"]), CancellationToken.None));
+
+        Assert.Equal("NotListed", Assert.Single(Assert.IsType<MediaHealthDeleteResponseModel>(ok.Value).Skipped).Reason);
+        await _deleter.DidNotReceive().DeleteAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<DateTime>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>

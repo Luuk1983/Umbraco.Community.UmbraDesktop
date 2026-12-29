@@ -14,10 +14,14 @@ public interface IMediaLibraryReader
     /// <returns>The library.</returns>
     Task<MediaLibrarySnapshot> ReadAsync(IProgress<MediaHealthProgress> progress, CancellationToken cancellationToken);
 
-    /// <summary>Only the files items own, trashed items included: what a delete re-checks against.</summary>
+    /// <summary>
+    /// The files something has come to need since a time: what a delete checks again. Only what changed
+    /// since is read, so a delete does not read the whole site over.
+    /// </summary>
+    /// <param name="sinceUtc">The time.</param>
     /// <param name="cancellationToken">Stops the read.</param>
-    /// <returns>The relative paths, compared without case.</returns>
-    Task<ISet<string>> ReadOwnedPathsAsync(CancellationToken cancellationToken);
+    /// <returns>The files.</returns>
+    Task<MediaFilesInUse> ReadInUseSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken);
 
     /// <summary>
     /// Some items as Umbraco has them now, for the stored result after a Clean up (design §16.12): one
@@ -30,7 +34,7 @@ public interface IMediaLibraryReader
 
 /// <summary>
 /// The library from Umbraco's media service, in one pass of pages, and its usage from one relations
-/// query (design §15).
+/// query (design §15) and one pass over the text of all content (design 2026-12-28 §4).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -42,6 +46,12 @@ public interface IMediaLibraryReader
 /// would be ten thousand of each.
 /// </para>
 /// <para>
+/// Relations know only what an editor reports and a save has passed through, so the content's own text
+/// is searched as well: a page naming an item's key or file becomes a relation beside Umbraco's, and any
+/// file named is in use. Relations from the recycle bin are dropped, since Umbraco keeps them until a
+/// page is deleted for good (#221).
+/// </para>
+/// <para>
 /// Synchronous underneath, as Umbraco's media service is; the async shape is for the runner, which
 /// calls it from a background thread.
 /// </para>
@@ -49,13 +59,32 @@ public interface IMediaLibraryReader
 /// <param name="mediaService">Umbraco's media.</param>
 /// <param name="relationService">Umbraco's relations.</param>
 /// <param name="mediaFileSystem">The media file system, which turns a stored path into a relative one.</param>
+/// <param name="contentReader">Umbraco's documents, blueprints and members.</param>
+/// <param name="outsideReader">What uses media without being content.</param>
+/// <param name="siteFileReader">The site's own templates, stylesheets and scripts.</param>
 /// <param name="pageSize">How many items a page reads; 500, as Umbraco's own bulk reads page.</param>
 internal sealed class UmbracoMediaLibraryReader(
     IMediaService mediaService,
     IRelationService relationService,
     IFileSystem mediaFileSystem,
+    IContentReader contentReader,
+    IOutsideUseReader outsideReader,
+    ISiteFileReader siteFileReader,
     int pageSize = 500) : IMediaLibraryReader
 {
+    /// <summary>
+    /// Stands for a page in the count when something other than content uses an item. No node has this id,
+    /// and it is one use however many settings name the item.
+    /// </summary>
+    private const int OutsideContent = int.MinValue;
+
+    /// <summary>
+    /// Stands for a page in the same way when the site's own files use an item. Apart from
+    /// <see cref="OutsideContent"/>, because a template that names a folder shows what is in it, where a
+    /// stored setting may only remember it.
+    /// </summary>
+    private const int SiteFiles = int.MinValue + 1;
+
     /// <summary>What one pass gathers before the usage is counted.</summary>
     /// <param name="Id">The item's integer id.</param>
     /// <param name="Key">Its key.</param>
@@ -65,6 +94,7 @@ internal sealed class UmbracoMediaLibraryReader(
     /// <param name="Extension">Its extension, when the item carries one.</param>
     /// <param name="SizeBytes">Its size, when the item carries one.</param>
     /// <param name="AncestorIds">The ids above it, root excluded.</param>
+    /// <param name="Files">The files it owns, relative to the media folder.</param>
     /// <param name="Url">Its first owned file, as stored, or null.</param>
     /// <param name="Width">Its width in pixels, when it carries one.</param>
     /// <param name="Height">Its height in pixels, when it carries one.</param>
@@ -78,6 +108,7 @@ internal sealed class UmbracoMediaLibraryReader(
         string? Extension,
         long? SizeBytes,
         IReadOnlyList<int> AncestorIds,
+        IReadOnlyList<string> Files,
         string? Url,
         int? Width,
         int? Height,
@@ -90,15 +121,20 @@ internal sealed class UmbracoMediaLibraryReader(
         var folders = new List<int>();
         var items = new List<int>();
         var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        ReadPages(cancellationToken, progress, media =>
+        var trashed = new HashSet<int>();
+        UmbracoPages.ReadAll(Library("id", Direction.Ascending), pageSize, media =>
         {
             var paths = MediaFilePaths.Of(media);
-            foreach (var path in paths)
+            var files = paths.Select(RelativeOf).ToList();
+            owned.UnionWith(FilesOnDisk(media, files));
+            if (media.Trashed)
             {
-                owned.Add(MediaDiskScanner.Normalize(mediaFileSystem.GetRelativePath(path)));
+                trashed.Add(media.Id);
+                return;
             }
 
-            if (media.Trashed)
+            // One that moved between pages comes twice (UmbracoPages.ReadAll).
+            if (entries.ContainsKey(media.Id))
             {
                 return;
             }
@@ -112,16 +148,38 @@ internal sealed class UmbracoMediaLibraryReader(
                 TextOf(media, Constants.Conventions.Media.Extension),
                 long.TryParse(TextOf(media, Constants.Conventions.Media.Bytes), out var bytes) ? bytes : null,
                 AncestorIdsOf(media),
+                files,
                 paths.Count > 0 ? paths[0] : null,
                 int.TryParse(TextOf(media, Constants.Conventions.Media.Width), out var width) ? width : null,
                 int.TryParse(TextOf(media, Constants.Conventions.Media.Height), out var height) ? height : null,
                 AsUtc(media.UpdateDate));
             entries[media.Id] = entry;
             (IsFolder(media) ? folders : items).Add(media.Id);
-        });
+        }, (done, total) => progress.Report(new MediaHealthProgress(done, total)), cancellationToken);
 
+        var mentions = new MediaMentions(mediaFileSystem.GetUrl(string.Empty), entries.Values.Select(entry => entry.Key).ToHashSet());
+        contentReader.ReadAll(content =>
+        {
+            if (content.Trashed)
+            {
+                trashed.Add(content.Id);
+            }
+
+            Search(content, mentions);
+        }, (done, total) => progress.Report(new MediaHealthProgress(done, total, MediaHealthPhase.Content)), cancellationToken);
+
+        var outside = outsideReader.Read(cancellationToken);
+        AddTexts(outside, mentions);
+        siteFileReader.Read(text => mentions.Add(SiteFiles, true, text), cancellationToken);
+        var wantedFolders = outside.Folders.ToHashSet();
         var relations = relationService.GetByRelationTypeAlias(Constants.Conventions.RelationTypes.RelatedMediaAlias)
-            .Select(relation => new MediaRelation(relation.ParentId, relation.ChildId));
+            .Where(relation => !trashed.Contains(relation.ParentId))
+            .Select(relation => new MediaRelation(relation.ParentId, relation.ChildId))
+            .Concat(entries.Values.SelectMany(entry => mentions.PagesNaming(entry.Key).Concat(entry.Files.SelectMany(mentions.PagesNaming)).Select(page => new MediaRelation(page, entry.Id))))
+            // A folder a stored value merely names, such as the one someone last had open, puts nothing in it to use.
+            .Where(relation => relation.ContentId != OutsideContent || (entries.TryGetValue(relation.MediaId, out var entry) && entry.MediaTypeAlias != Constants.Conventions.MediaTypes.Folder))
+            .Concat(outside.MediaIds.Select(id => new MediaRelation(OutsideContent, id)))
+            .Concat(entries.Values.Where(entry => wantedFolders.Contains(entry.Key)).Select(entry => new MediaRelation(OutsideContent, entry.Id)));
         var usage = MediaUsageClassifier.Classify(items.Select(id => new MediaUsageSubject(id, entries[id].AncestorIds)).ToList(), relations);
 
         return Task.FromResult(new MediaLibrarySnapshot(
@@ -129,21 +187,24 @@ internal sealed class UmbracoMediaLibraryReader(
             items.Select(id => entries[id]).Select(entry => new MediaHealthItem(
                 entry.Key, entry.Name, entry.MediaTypeAlias, entry.Extension, entry.SizeBytes, ParentKeyOf(entry, entries), PathOf(entry, entries, includeSelf: false), usage[entry.Id],
                 entry.Url, entry.Width, entry.Height, entry.UpdatedUtc)).ToList(),
-            owned));
+            new MediaFilesInUse(owned, mentions)));
     }
 
     /// <inheritdoc />
-    public Task<ISet<string>> ReadOwnedPathsAsync(CancellationToken cancellationToken)
+    public Task<MediaFilesInUse> ReadInUseSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken)
     {
         var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        ReadPages(cancellationToken, null, media =>
-        {
-            foreach (var path in MediaFilePaths.Of(media))
-            {
-                owned.Add(MediaDiskScanner.Normalize(mediaFileSystem.GetRelativePath(path)));
-            }
-        });
-        return Task.FromResult<ISet<string>>(owned);
+        UmbracoPages.ReadWhile(
+            Library("updateDate", Direction.Descending),
+            pageSize,
+            media => AsUtc(media.UpdateDate) >= sinceUtc,
+            media => owned.UnionWith(FilesOnDisk(media, MediaFilePaths.Of(media).Select(RelativeOf).ToList())),
+            cancellationToken);
+        var mentions = new MediaMentions(mediaFileSystem.GetUrl(string.Empty), new HashSet<Guid>());
+        contentReader.ReadSince(sinceUtc, content => Search(content, mentions), cancellationToken);
+        AddTexts(outsideReader.Read(cancellationToken), mentions);
+        siteFileReader.Read(text => mentions.Add(SiteFiles, true, text), cancellationToken);
+        return Task.FromResult(new MediaFilesInUse(owned, mentions));
     }
 
     /// <inheritdoc />
@@ -170,33 +231,59 @@ internal sealed class UmbracoMediaLibraryReader(
         }).ToList());
     }
 
-    /// <summary>Every descendant of the root, a page at a time, trashed or not.</summary>
-    /// <param name="cancellationToken">Stops the read.</param>
-    /// <param name="progress">Told after each page, when given.</param>
-    /// <param name="each">What to do with each item.</param>
-    private void ReadPages(CancellationToken cancellationToken, IProgress<MediaHealthProgress>? progress, Action<IMedia> each)
+    /// <summary>Every descendant of the root, trashed or not.</summary>
+    /// <param name="orderBy">What to order by.</param>
+    /// <param name="direction">Which way.</param>
+    /// <returns>The pages.</returns>
+    private UmbracoPages.Source<IMedia> Library(string orderBy, Direction direction) =>
+        (long page, int size, out long total) => mediaService.GetPagedDescendants(Constants.System.Root, page, size, out total, null, Ordering.By(orderBy, direction));
+
+    /// <summary>A stored path as the disk scan compares it.</summary>
+    /// <param name="path">The path, as stored.</param>
+    /// <returns>The path, relative to the media folder.</returns>
+    private string RelativeOf(string path) => MediaDiskScanner.Normalize(mediaFileSystem.GetRelativePath(path));
+
+    /// <summary>
+    /// An item's files by the names they can have on disk. With recycle bin protection on, Umbraco renames
+    /// a trashed item's file to <c>photo.deleted.jpg</c> and leaves the item saying <c>photo.jpg</c>. The
+    /// setting may have changed since, so a trashed item needs both.
+    /// </summary>
+    /// <param name="media">The item.</param>
+    /// <param name="files">The files it names.</param>
+    /// <returns>The names.</returns>
+    private static IEnumerable<string> FilesOnDisk(IMedia media, IReadOnlyList<string> files) =>
+        media.Trashed
+            ? files.Concat(files.Select(file => Path.ChangeExtension(file, Constants.Conventions.Media.TrashedMediaSuffix + Path.GetExtension(file))))
+            : files;
+
+    /// <summary>Search what settings and packages store.</summary>
+    /// <param name="outside">What they store.</param>
+    /// <param name="mentions">Where to keep what it names.</param>
+    private static void AddTexts(OutsideUse outside, MediaMentions mentions)
     {
-        long page = 0;
-        long total;
-        var seen = 0;
-        do
+        foreach (var text in outside.Texts)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var items = mediaService.GetPagedDescendants(Constants.System.Root, page, pageSize, out total).ToList();
-            foreach (var media in items)
+            mentions.Add(OutsideContent, true, text);
+        }
+    }
+
+    /// <summary>Search every value of a piece of content, the draft's and the published one's.</summary>
+    /// <param name="content">The content.</param>
+    /// <param name="mentions">Where to keep what it names.</param>
+    private static void Search(IContentBase content, MediaMentions mentions)
+    {
+        foreach (var value in content.Properties.SelectMany(property => property.Values))
+        {
+            if (value.EditedValue is string edited)
             {
-                each(media);
+                mentions.Add(content.Id, !content.Trashed, edited);
             }
 
-            seen += items.Count;
-            progress?.Report(new MediaHealthProgress((int)Math.Min(seen, total), (int)total));
-            page++;
-            if (items.Count == 0)
+            if (value.PublishedValue is string published && !published.Equals(value.EditedValue as string, StringComparison.Ordinal))
             {
-                break;
+                mentions.Add(content.Id, !content.Trashed, published);
             }
         }
-        while (page * pageSize < total);
     }
 
     /// <summary>
@@ -219,7 +306,7 @@ internal sealed class UmbracoMediaLibraryReader(
     /// </summary>
     /// <param name="time">The time as Umbraco gave it.</param>
     /// <returns>The same moment, marked UTC.</returns>
-    private static DateTime AsUtc(DateTime time) => time.Kind switch
+    internal static DateTime AsUtc(DateTime time) => time.Kind switch
     {
         DateTimeKind.Local => time.ToUniversalTime(),
         _ => DateTime.SpecifyKind(time, DateTimeKind.Utc),

@@ -41,7 +41,7 @@ public sealed class MediaHealthStore(IMediaHealthDatabase database, TimeProvider
     private readonly SemaphoreSlim _starting = new(1, 1);
 
     /// <summary>The phases a check is running in, as the rows store them.</summary>
-    private static readonly string[] RunningPhases = [nameof(MediaHealthPhase.Usage), nameof(MediaHealthPhase.Disk), nameof(MediaHealthPhase.Saving)];
+    private static readonly string[] RunningPhases = [nameof(MediaHealthPhase.Usage), nameof(MediaHealthPhase.Content), nameof(MediaHealthPhase.Disk), nameof(MediaHealthPhase.Saving)];
 
     /// <summary>The width of a stored URL, an item's or an orphan's; a longer one is cut rather than failing the save.</summary>
     public const int UrlLength = 2000;
@@ -321,6 +321,24 @@ public sealed class MediaHealthStore(IMediaHealthDatabase database, TimeProvider
 
         var asked = urls.Distinct().ToList();
         known.UnionWith(await context.Orphans.Where(orphan => orphan.CheckId == lastId && asked.Contains(orphan.Url)).Select(orphan => orphan.Url).ToListAsync());
+        return (ISet<string>)known;
+    });
+
+    /// <summary>
+    /// Which of some files the last check lists as orphaned: the only ones a delete may touch (design
+    /// 2026-12-28 §5).
+    /// </summary>
+    /// <param name="relativePaths">The files, in any slash style or case.</param>
+    /// <returns>Those listed, normalised, compared without case.</returns>
+    public Task<ISet<string>> KnownOrphanPathsAsync(IReadOnlyList<string> relativePaths) => database.RunAsync(async context =>
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (await LastIdAsync(context) is { } lastId && relativePaths.Count > 0)
+        {
+            known.UnionWith(await context.Orphans.Where(orphan => orphan.CheckId == lastId).Select(orphan => orphan.RelativePath).ToListAsync());
+            known.IntersectWith(relativePaths.Select(MediaDiskScanner.Normalize));
+        }
+
         return (ISet<string>)known;
     });
 

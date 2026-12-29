@@ -8,7 +8,8 @@
  * What it reads: the READMEs, CLAUDE.md and RELEASE.md, everything under the root `docs/`, and
  * every package's own `docs/`. Design docs and plans are checked for dead links too, since they
  * link into the guides, but only pages inside a product's `user/` or `developer/` folder are
- * published, and only those need front matter. A product is a folder holding a `product.json`. See
+ * published, and only those need front matter. It also reads the pages the code opens Help at, from
+ * every constant whose name ends in `HELP_TARGET`. A product is a folder holding a `product.json`. See
  * docs/developer/writing-documentation.md.
  */
 
@@ -64,6 +65,27 @@ function existsExactly(path) {
   return true;
 }
 
+/**
+ * The pages a package's code opens Help at: each constant whose name ends in `HELP_TARGET`. Found by
+ * name because the script reads text, not types; tests make up targets of their own, so they are left out.
+ * @param {string} dir Absolute directory.
+ * @returns {{ file: string, line: number, target: string }[]} The targets, with where they are.
+ */
+function helpTargetsBelow(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return SKIP.has(entry.name) ? [] : helpTargetsBelow(path);
+    if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) return [];
+    return readFileSync(path, 'utf8')
+      .split('\n')
+      .flatMap((text, index) => {
+        const found = /HELP_TARGET\s*=\s*'([^']+)'/.exec(text);
+        return found ? [{ file: toRepo(path), line: index + 1, target: found[1] }] : [];
+      });
+  });
+}
+
 const packages = readdirSync(join(root, 'src'), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => join(root, 'src', entry.name));
@@ -83,8 +105,11 @@ const products = [join(root, 'docs'), ...packages.map((dir) => join(dir, 'docs')
 
 const files = new Map(paths.map((path) => [toRepo(path), readFileSync(path, 'utf8')]));
 
+const helpTargets = packages.flatMap((dir) => helpTargetsBelow(join(dir, 'backoffice', 'src')));
+
 const problems = checkDocs({
   files,
+  helpTargets,
   exists: existsExactly,
   productOf: (path) =>
     products.find((product) => PUBLISHED.some((folder) => path.startsWith(`${product.root}/${folder}/`)))?.id,
@@ -95,4 +120,4 @@ if (problems.length > 0) {
   console.error(`\nThe docs check found ${problems.length} problem(s) in ${files.size} Markdown files.`);
   process.exit(1);
 }
-console.log(`Docs check: ${files.size} Markdown files, ${products.length} products, no dead links.`);
+console.log(`Docs check: ${files.size} Markdown files, ${products.length} products, ${helpTargets.length} help target(s), no dead links.`);

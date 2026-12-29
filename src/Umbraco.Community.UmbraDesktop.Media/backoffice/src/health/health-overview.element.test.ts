@@ -57,6 +57,7 @@ describe('the Media Health overview', () => {
   it('shows the library, when it was checked, and Check again as a real button', async () => {
     const { root, text } = await overview();
     expect(text()).to.contain('Media library · 4 items');
+    expect(root.querySelector('umbradesktop-health-explain') !== null, 'and offers the explanation').to.equal(true);
     expect(text()).to.contain('Checked today');
     const again = root.querySelector('[label="Check again"]')!;
     expect(again.tagName.toLowerCase()).to.equal('uui-button');

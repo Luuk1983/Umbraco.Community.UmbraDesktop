@@ -9,10 +9,11 @@ public interface IMediaOrphanDeleter
 {
     /// <summary>Delete the files, each checked again first.</summary>
     /// <param name="relativePaths">The files, as the last check listed them.</param>
+    /// <param name="checkedUtc">When that check started: what was needed then is already off its list.</param>
     /// <param name="userKey">Who asked, for Umbraco's audit log.</param>
     /// <param name="cancellationToken">Stops the delete between files.</param>
     /// <returns>What went and what stayed.</returns>
-    Task<MediaOrphanDeleteResult> DeleteAsync(IReadOnlyList<string> relativePaths, Guid userKey, CancellationToken cancellationToken);
+    Task<MediaOrphanDeleteResult> DeleteAsync(IReadOnlyList<string> relativePaths, DateTime checkedUtc, Guid userKey, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -21,11 +22,10 @@ public interface IMediaOrphanDeleter
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each file is checked at the moment of deleting, against the library as it is now rather than as
-/// the last check saw it: a file that is gone is skipped as not found, and one an item has claimed
-/// since, by an upload or a restore from the bin, is skipped as owned now. The owned paths are read
-/// once per delete, which is one pass over the library; a delete is rare and asked for, so that is
-/// the right side of the trade.
+/// Each file is checked again at the moment of deleting: one that is gone is skipped as not found, and
+/// one that something has come to need since the check is skipped as owned now. Whatever needed a file at
+/// the check is already off its list, which is all a caller may pass, so only what changed since is read,
+/// media and content both (design 2026-12-28 §5).
 /// </para>
 /// <para>
 /// A folder a delete leaves empty is removed, and its parent if that is empty then, never the media
@@ -45,15 +45,21 @@ internal sealed class MediaOrphanDeleter(IFileSystem fileSystem, IMediaLibraryRe
     /// <summary>What the audit entry is filed under, since a file is no Umbraco entity.</summary>
     public const string AuditEntityType = "Media file";
 
+    /// <summary>
+    /// How far before the check the re-check starts reading: a page may have been saved by a server whose
+    /// clock runs behind the one that ran the check. An hour's changes are a page or two to read.
+    /// </summary>
+    private static readonly TimeSpan ClockMargin = TimeSpan.FromHours(1);
+
     /// <inheritdoc />
-    public async Task<MediaOrphanDeleteResult> DeleteAsync(IReadOnlyList<string> relativePaths, Guid userKey, CancellationToken cancellationToken)
+    public async Task<MediaOrphanDeleteResult> DeleteAsync(IReadOnlyList<string> relativePaths, DateTime checkedUtc, Guid userKey, CancellationToken cancellationToken)
     {
         if (relativePaths.Count == 0)
         {
             return new MediaOrphanDeleteResult([], []);
         }
 
-        var owned = await library.ReadOwnedPathsAsync(cancellationToken);
+        var inUse = await library.ReadInUseSinceAsync(checkedUtc - ClockMargin, cancellationToken);
         var deleted = new List<string>();
         var skipped = new List<MediaOrphanSkip>();
         long bytes = 0;
@@ -66,7 +72,7 @@ internal sealed class MediaOrphanDeleter(IFileSystem fileSystem, IMediaLibraryRe
                 continue;
             }
 
-            if (owned.Contains(path))
+            if (inUse.Contains(path))
             {
                 skipped.Add(new MediaOrphanSkip(path, MediaOrphanSkipReason.NowOwned));
                 continue;
