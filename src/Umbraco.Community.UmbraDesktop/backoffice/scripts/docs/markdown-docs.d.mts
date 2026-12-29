@@ -30,9 +30,10 @@ export declare function resolvePath(dir: string, path: string): string;
 /** The directory part of a repository-relative path. */
 export declare function dirname(file: string): string;
 
-/** Checks Markdown files for dead links, dead anchors and unaddressable pages. */
+/** Checks Markdown files for dead links, dead anchors and unaddressable pages, and the code's help targets. */
 export declare function checkDocs(input: {
   files: Map<string, string>;
   exists: (path: string) => boolean;
   productOf: (path: string) => string | undefined;
+  helpTargets?: { file: string; line: number; target: string }[];
 }): { file: string; line: number; message: string }[];

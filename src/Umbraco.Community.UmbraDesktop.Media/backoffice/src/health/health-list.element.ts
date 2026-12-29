@@ -17,6 +17,7 @@ import { formatBytes } from '../transfers/transfers-model.js';
 import { wordsOf } from '../shared/words.js';
 import type { WordKey } from '../shared/words.js';
 import { healthScreenStyles } from './health-styles.js';
+import './health-explain.element.js';
 
 /** Each kind's tab title, and the verb its selection bar offers. */
 const KINDS: Record<HealthKind, { title: WordKey; verb: WordKey }> = {
@@ -446,7 +447,11 @@ export class UmbraDesktopHealthListElement extends UmbLitElement {
       ${this.#renderSelection(groups)}`;
   }
 
-  /** Back, a tab per kind with its count, and under them the folder, the search and the sort. */
+  /**
+   * Back, a tab per kind with its count, and under them the folder, the search and the sort. Over the
+   * two lists of things no use was found for, a line on what the check cannot see: a package can keep a
+   * reference anywhere, so those lists are a suggestion and never a fact (design 2026-12-28 §9).
+   */
   #renderToolbar() {
     const counts = chipCounts(this.entries, this.folderKey, this.folders, this.exact);
     const folder = this.folderKey === undefined ? undefined : this.folderKey === null ? this.#words('healthRoot') : (this.folders.find((each) => each.key === this.folderKey)?.name ?? '');
@@ -487,7 +492,8 @@ export class UmbraDesktopHealthListElement extends UmbLitElement {
           label=${this.#words('healthSort')}
           .options=${HEALTH_SORTS.map((sort) => ({ name: this.#words(SORTS[sort]), value: sort, selected: sort === this._sort }))}
           @change=${(event: Event) => (this._sort = (event.target as HTMLSelectElement).value as HealthSort)}></uui-select>
-      </div>`;
+      </div>
+      ${this.chip === 'unused' || this.chip === 'orphaned' ? html`<div class="blind-spots"><p class="muted">${this.#words('healthBlindSpots')}</p><umbradesktop-health-explain></umbradesktop-health-explain></div>` : nothing}`;
   }
 
   /**
@@ -700,6 +706,17 @@ export class UmbraDesktopHealthListElement extends UmbLitElement {
         display: flex;
         align-items: center;
         gap: var(--uui-size-space-3, 9px);
+      }
+
+      .blind-spots {
+        display: flex;
+        align-items: center;
+        gap: var(--uui-size-space-3, 9px);
+      }
+
+      .blind-spots p {
+        flex: 1;
+        margin: 0;
       }
 
       .filters .folder {

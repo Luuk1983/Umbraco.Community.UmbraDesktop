@@ -64,7 +64,12 @@ describe('the Done screen', () => {
   it('says what did not go, and why', async () => {
     const { text } = await done(cleanupState({ failed: ['b'], skipped: [{ relativePath: '2/y.png', reason: 'NowOwned' }] }));
     expect(text()).to.contain('1 items could not be moved to the recycle bin.');
-    expect(text()).to.contain('1 files were left on disk: 2/y.png (an item owns it now)');
+    expect(text()).to.contain('1 files were left on disk: 2/y.png (something uses it now)');
+  });
+
+  it('says so when the last check did not list a file', async () => {
+    const { text } = await done(cleanupState({ skipped: [{ relativePath: '2/y.png', reason: 'NotListed' }] }));
+    expect(text()).to.contain('2/y.png (not in the last check)');
   });
 
   it('counts while Clean up runs, and goes back to the overview when done', async () => {

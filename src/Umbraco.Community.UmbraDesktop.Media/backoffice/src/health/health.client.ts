@@ -23,7 +23,7 @@ const IMAGING_BATCH = 40;
 export const MEDIA_HEALTH_PAGE_SIZE = 500;
 
 /** Where a check is, as the server names it. */
-export type HealthServerPhase = 'Usage' | 'Disk' | 'Saving' | 'Done' | 'Failed' | 'Stopped';
+export type HealthServerPhase = 'Usage' | 'Content' | 'Disk' | 'Saving' | 'Done' | 'Failed' | 'Stopped';
 
 /** One check: when, who, where it is, and once done, its counts. */
 export interface HealthCheck {
@@ -124,7 +124,7 @@ export interface HealthFolderCleanupAnswer {
   folders: HealthFolderCleanup[];
 }
 
-/** One file on disk that no media item owns. */
+/** One file on disk that no media item owns and no content names. */
 export interface HealthOrphan {
   /** Its path under the media folder, forward slashes, no leading slash: what a delete names. */
   relativePath: string;
@@ -140,7 +140,7 @@ export interface HealthOrphan {
 export interface HealthDeleteResult {
   /** The paths deleted. */
   deleted: string[];
-  /** The paths left alone, each with the server's reason: `NotFound`, `NowOwned` or `Kept`. */
+  /** The paths left alone, each with the server's reason: `NotFound`, `NowOwned`, `Kept` or `NotListed`. */
   skipped: Array<{ relativePath: string; reason: string }>;
 }
 
