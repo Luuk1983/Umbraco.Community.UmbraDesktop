@@ -36,6 +36,19 @@ describe('the Clean up sheet', () => {
     expect(text()).to.contain(`Clean up about ${formatBytes(cleanup.bytes)}?`);
   });
 
+  /**
+   * The check cannot see what every package stores, so the last question before anything goes says so,
+   * for the bin as well: a site can stop showing an item in the bin (design 2026-12-28 §9).
+   */
+  it('warns that a package may still use an item or a file', async () => {
+    const { element } = await sheet(['unused', 'orphaned']);
+    const note = (kind: string) => textOf(element.shadowRoot!.querySelector(`[data-kind=${kind}] .what small`)!);
+    expect(note('unused')).to.contain('A package can use an item without the check knowing');
+    expect(note('unused')).to.contain('the site may stop showing it');
+    expect(note('orphaned')).to.contain('another package');
+    expect(element.shadowRoot!.querySelector('umbradesktop-health-explain') !== null, 'and offers the explanation').to.equal(true);
+  });
+
   it('says at least for unused items when some have no size, never a plain 0 B', async () => {
     const { element } = await sheet(['unused']);
     expect(textOf(element.shadowRoot!.querySelector('[data-kind=unused] b')!).trim()).to.equal(`at least ${formatBytes(500)}`);

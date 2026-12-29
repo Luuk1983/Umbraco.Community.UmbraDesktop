@@ -10,8 +10,8 @@ namespace Umbraco.Community.UmbraDesktop.Media.Health;
 /// pressed Check returns at once and closing the window stops nothing.
 /// </summary>
 /// <remarks>
-/// The usage pass comes before the disk pass, one after the other: the disk pass needs the owned
-/// paths the usage pass gathers, and a check must not load the site twice over (design §2). Each
+/// The library and content passes come before the disk pass, one after the other: the disk pass needs
+/// the files those find in use, and a check must not load the site twice over (design §2). Each
 /// page of the library writes its progress, so any server answers the window's poll. A check that
 /// throws is marked failed with the reason and never left at running.
 /// </remarks>
@@ -69,7 +69,7 @@ public sealed class MediaHealthRunner(
             await store.ProgressAsync(id, MediaHealthPhase.Disk, 0, 0);
             var files = disk.Walk(work.Token);
             await store.ProgressAsync(id, MediaHealthPhase.Saving, files.Count, files.Count);
-            await store.FinishAsync(id, new MediaHealthResult(snapshot.Folders, snapshot.Items, MediaDiskScanner.OrphansOf(files, snapshot.OwnedPaths)));
+            await store.FinishAsync(id, new MediaHealthResult(snapshot.Folders, snapshot.Items, MediaDiskScanner.OrphansOf(files, snapshot.InUse)));
         }
         catch (OperationCanceledException) when (stopped.Value)
         {
@@ -130,6 +130,6 @@ public sealed class MediaHealthRunner(
     {
         /// <inheritdoc />
         public void Report(MediaHealthProgress value) =>
-            store.ProgressAsync(id, MediaHealthPhase.Usage, value.Scanned, value.Total).GetAwaiter().GetResult();
+            store.ProgressAsync(id, value.Phase, value.Scanned, value.Total).GetAwaiter().GetResult();
     }
 }

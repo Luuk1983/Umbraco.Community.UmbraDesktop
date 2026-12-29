@@ -17,6 +17,9 @@ public class MediaOrphanDeleterTests
     /// <summary>The person deleting.</summary>
     private static readonly Guid Admin = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
 
+    /// <summary>When the check that listed the files started.</summary>
+    private static readonly DateTime Checked = new(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc);
+
     /// <summary>A deleter over a file system where two files exist, one of them owned by an item since the check.</summary>
     /// <param name="fs">The file system, set up by the caller.</param>
     /// <param name="audit">Umbraco's audit log.</param>
@@ -24,7 +27,7 @@ public class MediaOrphanDeleterTests
     private static MediaOrphanDeleter Deleter(IFileSystem fs, IAuditService audit)
     {
         var library = Substitute.For<IMediaLibraryReader>();
-        library.ReadOwnedPathsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>(["def456/photo.jpg"], StringComparer.OrdinalIgnoreCase));
+        library.ReadInUseSinceAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(new MediaFilesInUse(["def456/photo.jpg"]));
         return new MediaOrphanDeleter(fs, library, audit);
     }
 
@@ -42,7 +45,7 @@ public class MediaOrphanDeleterTests
         fs.GetDirectories("abc123").Returns([]);
         var audit = Substitute.For<IAuditService>();
 
-        var result = await Deleter(fs, audit).DeleteAsync(["abc123/old.pdf", "def456/photo.jpg", "gone/x.png"], Admin, CancellationToken.None);
+        var result = await Deleter(fs, audit).DeleteAsync(["abc123/old.pdf", "def456/photo.jpg", "gone/x.png"], Checked, Admin, CancellationToken.None);
 
         Assert.Equal(["abc123/old.pdf"], result.Deleted);
         Assert.Equal([new MediaOrphanSkip("def456/photo.jpg", MediaOrphanSkipReason.NowOwned), new MediaOrphanSkip("gone/x.png", MediaOrphanSkipReason.NotFound)], result.Skipped);
@@ -65,9 +68,9 @@ public class MediaOrphanDeleterTests
         fs.GetFiles("a").Returns([]);
         fs.GetDirectories("a").Returns([]);
         var library = Substitute.For<IMediaLibraryReader>();
-        library.ReadOwnedPathsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        library.ReadInUseSinceAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(new MediaFilesInUse([]));
 
-        await new MediaOrphanDeleter(fs, library, Substitute.For<IAuditService>()).DeleteAsync(["a/b/last.jpg"], Admin, CancellationToken.None);
+        await new MediaOrphanDeleter(fs, library, Substitute.For<IAuditService>()).DeleteAsync(["a/b/last.jpg"], Checked, Admin, CancellationToken.None);
 
         fs.Received(1).DeleteDirectory("a/b", false);
         fs.Received(1).DeleteDirectory("a", false);
@@ -83,11 +86,26 @@ public class MediaOrphanDeleterTests
         fs.DirectoryExists("a").Returns(true);
         fs.GetFiles("a").Returns(["a/two.jpg"]);
         var library = Substitute.For<IMediaLibraryReader>();
-        library.ReadOwnedPathsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        library.ReadInUseSinceAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(new MediaFilesInUse([]));
 
-        await new MediaOrphanDeleter(fs, library, Substitute.For<IAuditService>()).DeleteAsync(["a/one.jpg"], Admin, CancellationToken.None);
+        await new MediaOrphanDeleter(fs, library, Substitute.For<IAuditService>()).DeleteAsync(["a/one.jpg"], Checked, Admin, CancellationToken.None);
 
         fs.DidNotReceive().DeleteDirectory(Arg.Any<string>(), Arg.Any<bool>());
+    }
+
+    /// <summary>
+    /// Only what changed since the check is read again, from an hour before it: a page may have been
+    /// saved by a server whose clock runs behind the one that ran the check.
+    /// </summary>
+    [Fact]
+    public async Task Checks_again_from_an_hour_before_the_check()
+    {
+        var library = Substitute.For<IMediaLibraryReader>();
+        library.ReadInUseSinceAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(new MediaFilesInUse([]));
+
+        await new MediaOrphanDeleter(Substitute.For<IFileSystem>(), library, Substitute.For<IAuditService>()).DeleteAsync(["a/x.jpg"], Checked, Admin, CancellationToken.None);
+
+        await library.Received(1).ReadInUseSinceAsync(Checked.AddHours(-1), Arg.Any<CancellationToken>());
     }
 
     /// <summary>Nothing to delete means nothing read and nothing audited.</summary>
@@ -97,10 +115,10 @@ public class MediaOrphanDeleterTests
         var library = Substitute.For<IMediaLibraryReader>();
         var audit = Substitute.For<IAuditService>();
 
-        var result = await new MediaOrphanDeleter(Substitute.For<IFileSystem>(), library, audit).DeleteAsync([], Admin, CancellationToken.None);
+        var result = await new MediaOrphanDeleter(Substitute.For<IFileSystem>(), library, audit).DeleteAsync([], Checked, Admin, CancellationToken.None);
 
         Assert.Empty(result.Deleted);
-        await library.DidNotReceive().ReadOwnedPathsAsync(Arg.Any<CancellationToken>());
+        await library.DidNotReceive().ReadInUseSinceAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
         await audit.DidNotReceive().AddAsync(Arg.Any<AuditType>(), Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 }

@@ -7,8 +7,8 @@ sidebar_position: 5
 
 # Media Cleanup
 
-**Media Cleanup** checks the whole media library and shows what can go: items no page uses, files on
-disk that no item owns, and images far bigger than any page needs. One **Clean up** deals with all
+**Media Cleanup** checks the whole media library and shows what can probably go: items and files on disk
+it found no use for, and images far bigger than any page needs. One **Clean up** deals with all
 three, and asks first. To decide for yourself, see which folders hold the space, look through each
 list and act on part of it, or go through it one at a time beside the list. To mark something as
 wanted, for everyone, keep it. It is in the launcher's **Media** group, after **Image Editor**, for
@@ -25,7 +25,8 @@ items the library has.
 
 1. In the launcher, select **Media Cleanup**.
 2. Select **Check my media library**, or **Check again** on a result. The ring fills as the items are read, and three steps tick
-   off: reading the items, finding which pages use them, and scanning the files on disk. The
+   off: reading the items, finding which pages use them, and scanning the files on disk. The second
+   step reads every page, so on a large site it takes longest, and the ring then counts pages. The
    window's taskbar button and title bar show the same progress.
 
 The check runs on the server. To carry on elsewhere, minimise or close the window: the check keeps
@@ -45,11 +46,14 @@ When the check ends, the window shows:
   freed**.
 - **Three cards**, each in the bar's colour, with its size, a count, a few thumbnails and **See all**.
   In a narrow window they are three rows, with an arrow instead of the thumbnails:
-  - **Unused items**: items no page uses. Nothing in a page's content picks them, and nothing picks a
-    folder they are in. An item used in a way Umbraco does not track, such as a file address typed
-    into a text field, counts as unused.
-  - **Orphaned files**: files in the media folder that no item owns, often left behind when a site
-    was moved. Items in the recycle bin still own their files, so those are never listed.
+  - **Unused items**: items the check found no use for. Nothing in a page's content picks them or
+    names their file, and nothing picks a folder they are in. A page in the recycle bin does not count,
+    so an item only that page uses is listed. See [What is checked](#what-is-checked).
+  - **Orphaned files**: files in the media folder the check found no use for, often left behind when a
+    site was moved. A file is not listed when an item owns it, or when a page, a member or a document
+    blueprint names it, inside a block too. Items and pages in the recycle bin keep their files. The check
+    only looks in the folders Umbraco makes for media and uploads, so files that something else keeps in
+    the media folder, such as profile pictures or attachments of Umbraco Forms, are never listed.
   - **Oversized images**: images over 2 MB that a page uses. An unused one is under **Unused items**
     only, since it goes to the recycle bin anyway.
 - Some items have no stored size, such as the pictures Umbraco Engage installs. A row of only those
@@ -61,6 +65,10 @@ When the check ends, the window shows:
 - **Storage by folder**, a section of its own under **Clean up**: the largest top-level folders,
   each bar coloured the same way, so a folder that is mostly unused stands out. In a very wide window
   it sits beside the cards.
+
+To read what a check looks at and what it cannot see, select **What is checked?** Help opens at
+[What is checked](#what-is-checked). The same button is on the start screen, over the lists and in the
+question before a Clean up.
 
 The result is kept in the site's database until the next check, so it survives a restart and is the
 same on every server. A Clean up updates it, so the next person sees what is left. Other changes in
@@ -197,15 +205,15 @@ To overrule a keep, stop keeping it: the thing comes back to its list at once.
 ## Clean up
 
 **Unused items** and **Oversized images** are ticked to begin with. **Orphaned files** are not: they
-are deleted for good, and a file no media item owns can still be in use, because a page's upload
-field and a form's attachments are stored the same way. Tick them only when you know the files can
-go. Clean up deals with the ticked kinds only, never with anything kept, and each says what happens
+are deleted for good, and the check cannot see everything that may use a file. See
+[What is checked](#what-is-checked). Tick them only when you know the files can go. Clean up deals with the ticked kinds only, never with anything kept, and each says what happens
 to it:
 
-- **Unused items** go to the recycle bin, so they can come back.
+- **Unused items** go to the recycle bin, so they can come back. In the recycle bin, the site may stop
+  showing them at once.
 - **Orphaned files** are deleted for good. Each file is checked again at the moment of deleting, and a
-  file an item has claimed since the check, or that someone kept since your window opened, is left
-  alone. A folder left empty is removed too. The deletion is written to Umbraco's audit log under
+  file something has started to use since the check, or that someone kept since your window opened, is
+  left alone. Only files the last check listed can be deleted. A folder left empty is removed too. The deletion is written to Umbraco's audit log under
   your name.
 - **Oversized images** open in [Optimize images](optimize-images.md), where you choose the size and
   format before anything changes.
@@ -257,11 +265,52 @@ line. The Media Manager reads the counts from the stored check when its window o
 whenever Media Cleanup has a new result: after a check, a clean-up, **Keep** or **Undo**. It never
 checks anything itself.
 
-## What the check reads
+## What is checked
 
-The check reads the media library once, a page at a time, and Umbraco's tracked references once, so
-a library of ten thousand items is a handful of queries. Then it walks the media folder, wherever the
-site keeps it, through Umbraco's own media file system, so a site on blob storage is checked the same
-way. The thumbnails and the large picture are Umbraco's image resizer on each file, asked for in a
-few fixed sizes so a second look comes from its cache; nothing is generated or stored. The check
-never changes anything: only Clean up and the actions in a list do.
+A check looks for anything that uses an item or a file, and lists what it found no use for. That is not
+proof that nothing uses it: some use cannot be seen. Look through the lists before you clean up, and
+keep what is wanted.
+
+### What counts as use
+
+- **Pages.** An item a page picks, and a file whose address is in a page's text, also inside a block, in
+  rich text and in an editor from a package. The saved draft counts as well as the published version.
+- **A picked folder.** Everything in it counts.
+- **Elements in the Library**, in the same way as pages, also when no page shows them.
+- **Document blueprints and members**, in the same way as pages.
+- **Templates, stylesheets and scripts** on the site's disk that name an item's key or a file's address. A
+  template that names a folder counts for everything in it.
+- **Settings that packages store with Umbraco**, such as UmbraDesktop's own app icon and wallpapers.
+- **Umbraco Engage**: the icons of personas and customer journeys.
+- **Umbraco Commerce**: the images of payment and shipping methods, and the logo of a store.
+- **Umbraco Workflow**: the attachment of a request.
+
+The recycle bin is a case of its own. A page or an element in it keeps the files uploaded on it, so you can
+restore it, but no longer counts as using the items it picks. An item in it keeps its own file.
+
+### What is not checked
+
+- **Other packages that keep media in tables of their own.** If a package on your site does, keep what it
+  uses.
+- **Templates and front ends that are not on the site's disk**, such as templates compiled into the site,
+  or a headless front end that runs elsewhere.
+- **A template that names an item by its number**, or puts its address together from parts.
+- **Links from outside**, such as a newsletter or another site.
+- **Older versions of a page.** A file that only an older version names is listed as orphaned. If you
+  roll back to that version after a Clean up, the file is gone.
+
+### Which files on disk are looked at
+
+The check only looks in the folders Umbraco makes for media items and uploads. Everything else in the
+media folder is left alone and never listed: profile pictures, attachments of Umbraco Forms, and files a
+package keeps in a folder of its own. So a real leftover in such a folder stays on disk.
+
+### How a check works
+
+The check reads the media library, Umbraco's tracked references, and then every page, blueprint and
+member, a part at a time, and the site's templates, stylesheets and scripts. Then it walks the media folder through Umbraco's own media file system, so a
+site on blob storage is checked the same way. It never changes anything: only Clean up and the actions in
+a list do. The pictures in the window come from Umbraco's image resizer.
+
+After an update that changes what the check looks at, Media Cleanup has no result until you check
+again. What you keep stays.
