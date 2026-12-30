@@ -39,6 +39,10 @@
     "live preview",
     "headless",
     "headless preview",
+    "compare versions",
+    "version history",
+    "rollback",
+    "diff",
     "docking",
     "attached windows",
     "workspace views",
@@ -160,6 +164,10 @@
     {
       "ImageUrl": "https://raw.githubusercontent.com/Luuk1983/Umbraco.Community.UmbraDesktop/main/docs/screenshots/live-preview.png",
       "Caption": "Live preview: the page opens beside the editor, inside the same window, and reloads every time you save. Headless front ends too, from the same preview URL as Save and preview."
+    },
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/Luuk1983/Umbraco.Community.UmbraDesktop/main/docs/screenshots/compare.png",
+      "Caption": "Compare: what is different from the published page, your last save or an older version, field by field and block by block. Put an older version back in the editor and look at it before you save."
     },
     {
       "ImageUrl": "https://raw.githubusercontent.com/Luuk1983/Umbraco.Community.UmbraDesktop/main/docs/screenshots/notifications.png",

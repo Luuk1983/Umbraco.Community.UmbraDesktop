@@ -72,3 +72,6 @@ Later mockups, one set per feature, named after the design doc they belong to:
   the owner's follow-up: the guidelines as one line of icons and short values that opens into the
   table, closed and opened. Generated once from the variants' styles; static.
 - **[add-ons/](./add-ons/)**: the Add-ons app, the list of add-ons from the Umbraco Marketplace, with its details page, install states and offline view. Built from live Marketplace data by `add-ons/_build/add-ons.cjs`, which needs the internet.
+- **[2026-12-29-compare.html](./2026-12-29-compare.html)**: the Compare pane beside a page, with an older version,
+  a colleague's save before and after combining, the list to choose from and the published version, for
+  [`../2026-12-29-compare-design.md`](../2026-12-29-compare-design.md).

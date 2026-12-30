@@ -1,5 +1,6 @@
 import { UMB_SUBMITTABLE_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/workspace';
 import { jsonStringComparison } from '@umbraco-cms/backoffice/observable-api';
+import { UmbVariantId } from '@umbraco-cms/backoffice/variant';
 import { aliasesOf, watchProvidedContexts, watchUnprovidedContext } from './frame-context.js';
 
 /**
@@ -45,6 +46,72 @@ interface ComparableWorkspace {
   reload?: () => Promise<void>;
   /** The server's copy, without applying it. */
   loadWithoutPersist?: () => Promise<unknown>;
+  /** Set one field, on a workspace that edits content. The three below come with it. */
+  setPropertyValue?: (alias: string, value: unknown, variantId: UmbVariantId) => Promise<void>;
+  /** Set the name in one language. */
+  setName?: (name: string, variantId: UmbVariantId) => void;
+  /** Set the template, on a document. */
+  setTemplate?: (unique: string | null) => void;
+  /** Whether a language is read-only. A rule here permits being read-only, not editing. */
+  readOnlyGuard?: { rules: Subscribable<unknown>; getIsPermittedForVariant(variantId: UmbVariantId): boolean };
+  /** Whether a field may be seen. */
+  propertyViewGuard?: PropertyGuard;
+  /** Whether a field may be edited. */
+  propertyWriteGuard?: PropertyGuard;
+}
+
+/** Only what this module needs of Umbraco's guard on single fields. */
+interface PropertyGuard {
+  /** Its rules, which arrive after the data does. */
+  rules: Subscribable<unknown>;
+  /**
+   * Whether it lets one field through.
+   * @param variantId The language and segment of the value.
+   * @param propertyType The field.
+   * @param datasetVariantId The language and segment being edited, which a shared field may depend on.
+   */
+  getIsPermittedForVariantAndProperty(variantId: UmbVariantId, propertyType: { unique: string }, datasetVariantId: UmbVariantId): boolean;
+}
+
+/** A language and segment, as plain data. */
+interface Variant {
+  /** The language, or null for every language. */
+  culture: string | null;
+  /** The segment, or null for none. */
+  segment: string | null;
+}
+
+/**
+ * The editing half of a content workspace: what lets something outside the page fill in its fields, as
+ * Compare does when it restores an older version (#246).
+ *
+ * It never saves. A value set here lands in the open editor as if it was typed there, the unsaved
+ * marker included.
+ */
+export interface UmbraDesktopWorkspaceEditor {
+  /** Set a field in one language and segment. Rejects when the page has no such field. */
+  setValue(alias: string, value: unknown, variant: Variant): Promise<void>;
+  /** Set the page's name in one language and segment. */
+  setName(name: string, variant: Variant): void;
+  /** Set the page's template, or none. Absent on a workspace that has no template. */
+  setTemplate?(unique: string | null): void;
+  /**
+   * Hear about every change of what the editor holds, or of what this person may do with it.
+   *
+   * The same function for as long as the page behind it is the same one, although the subject around it
+   * is rebuilt on every keystroke, so a listener can tell a new page from an old one by it.
+   * @param listener Called after each change, on every keystroke.
+   * @returns Stops listening.
+   */
+  onChange(listener: () => void): () => void;
+  /** Whether this person may see a field: its key, the value's variant and the variant being edited. */
+  mayView(propertyKey: string, variant: Variant, editing: Variant): boolean;
+  /** Whether this person may edit a field, asked the same way. */
+  mayEdit(propertyKey: string, variant: Variant, editing: Variant): boolean;
+  /** Whether a language is read-only for this person, or for everybody because the page is in the recycle bin. */
+  isReadOnly(variant: Variant): boolean;
+  /** The element in the page the workspace lives on, for asking something in the page's own terms. */
+  host: EventTarget;
 }
 
 /**
@@ -76,6 +143,8 @@ export interface UmbraDesktopWorkspaceSubject {
   getPersistedData: () => unknown;
   /** What the editor is holding, live. */
   getData: () => unknown;
+  /** How to fill in its fields. Only on a workspace that edits content. */
+  editor?: UmbraDesktopWorkspaceEditor;
   /**
    * Set by an element app's subject only, never by a frame's workspace (#176). Its presence is what
    * marks the subject as an app's: an app's unsaved work (the Image Editor's pixels) is in nothing
@@ -158,6 +227,33 @@ function isComparableWorkspace(instance: unknown): instance is ComparableWorkspa
 export function hasUnsavedChanges(persisted: unknown, current: unknown): boolean {
   if (persisted === undefined || current === undefined) return false;
   return jsonStringComparison(persisted, current) === false;
+}
+
+/**
+ * The editing half of a workspace, when it has one.
+ * @param workspace The workspace context, from inside the frame.
+ * @param host The element it is provided from.
+ * @param listeners Where a listener is kept; whoever tracks the workspace calls them.
+ * @returns The editor, or undefined for a workspace without fields.
+ */
+function editorOf(workspace: ComparableWorkspace, host: EventTarget, listeners: Set<() => void>): UmbraDesktopWorkspaceEditor | undefined {
+  if (!workspace.setPropertyValue || !workspace.setName) return undefined;
+  const id = (variant: Variant) => UmbVariantId.Create(variant);
+  const passes = (guard: PropertyGuard | undefined, key: string, variant: Variant, editing: Variant) =>
+    guard ? guard.getIsPermittedForVariantAndProperty(id(variant), { unique: key }, id(editing)) : true;
+  return {
+    setValue: (alias, value, variant) => workspace.setPropertyValue!(alias, value, id(variant)),
+    setName: (name, variant) => workspace.setName!(name, id(variant)),
+    setTemplate: workspace.setTemplate ? (unique) => workspace.setTemplate!(unique) : undefined,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    mayView: (key, variant, editing) => passes(workspace.propertyViewGuard, key, variant, editing),
+    mayEdit: (key, variant, editing) => passes(workspace.propertyWriteGuard, key, variant, editing),
+    isReadOnly: (variant) => workspace.readOnlyGuard?.getIsPermittedForVariant(id(variant)) ?? false,
+    host,
+  };
 }
 
 /**
@@ -248,6 +344,10 @@ export function watchWorkspaceDirtyState(
      */
     let persistedFor: string | null | undefined;
     const entry: TrackedWorkspace = { dirty: false, saves: 0, release: () => {} };
+    /** Whoever follows what is in the editor. Told last, when the subject reads the new state. */
+    const listeners = new Set<() => void>();
+    const editor = editorOf(workspace, provider, listeners);
+    const tell = () => [...listeners].forEach((listener) => listener());
     /**
      * Recompute this entry's dirty answer and its subject, then publish the frame's total.
      *
@@ -270,6 +370,7 @@ export function watchWorkspaceDirtyState(
                 : undefined,
               getPersistedData: () => persisted,
               getData: () => current,
+              editor,
             }
           : undefined;
       publish();
@@ -285,10 +386,12 @@ export function watchWorkspaceDirtyState(
         persisted = value;
         persistedFor = unique;
         evaluate();
+        tell();
       }),
       workspace.data.subscribe((value) => {
         current = value;
         evaluate();
+        tell();
       }),
       // Optional, and absent is not an error: a workspace with no identity to publish simply has no
       // subject, so nothing outside this module has to know which workspaces those are. Design R3.
@@ -300,6 +403,10 @@ export function watchWorkspaceDirtyState(
         entityType = value;
         evaluate();
       }),
+      // What this person may do is worked out by the page after its data has arrived.
+      ...(editor
+        ? [workspace.readOnlyGuard, workspace.propertyViewGuard, workspace.propertyWriteGuard].map((guard) => guard?.rules.subscribe(tell))
+        : []),
     ];
     // Dropping a workspace when its provider goes away is what makes navigating inside a window go
     // clean rather than leaving the mark behind. Heard on the provider's own element, because that
@@ -314,6 +421,7 @@ export function watchWorkspaceDirtyState(
     entry.release = () => {
       for (const sub of subs) sub?.unsubscribe();
       stopWithdrawal();
+      listeners.clear();
     };
   };
 

@@ -88,6 +88,21 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
   public previewDocked = false;
 
   /**
+   * Whether the window is showing a document that has been saved, which puts a Compare action beside
+   * Preview (#246). The window decides, as it does for Preview.
+   */
+  @property({ attribute: false })
+  public comparable = false;
+
+  /** Whether the comparison is open, as {@link previewActive} is for a preview. */
+  @property({ attribute: false })
+  public compareActive = false;
+
+  /** Whether it is a pane in this window, which leaves Compare out, as {@link previewDocked} does. */
+  @property({ attribute: false })
+  public compareDocked = false;
+
+  /**
    * The workspace view the window shows, named after the crumbs with its own icon, and whether it can
    * open beside the editor, which puts the side-panel button on it (issue #131). Undefined while the
    * window shows its first view, the editor.
@@ -212,29 +227,45 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
   }
 
   /**
-   * The action at the strip's right end: Preview, which acts on the document and so is there
-   * whenever a document is. In a group of its own, which is what stays pinned to the end while a deep
-   * path scrolls under it.
+   * The actions at the strip's right end: Compare and Preview, which act on the document and so are
+   * there whenever a document is. In a group of their own, which is what stays pinned to the end while
+   * a deep path scrolls under it. Preview is last, where it was before Compare came.
    *
-   * The eye and the label, and no panel icon. It carried one after its label for a while, the one
-   * the view's button draws, and two icons on one button looked untidy. The panel icon is kept for
-   * buttons that only move a pane, the view's button and a pane's Hide; Preview names a feature, and
-   * its pane's header starts with the same eye.
-   * @returns The group, or nothing when there is no document to preview.
+   * An icon and a label each, and no panel icon. Preview carried one after its label for a while, the
+   * one the view's button draws, and two icons on one button looked untidy. The panel icon is kept for
+   * buttons that only move a pane, the view's button and a pane's Hide; these two name a feature, and
+   * the header of the pane each opens starts with the same icon.
+   * @returns The group, or nothing when there is no document, or both have slid out with their panes.
    */
   #renderActions() {
-    if (!this.previewable || this.previewDocked) return nothing;
+    const compare = this.comparable && !this.compareDocked;
+    const preview = this.previewable && !this.previewDocked;
+    if (!compare && !preview) return nothing;
     return html`<span class="path-actions">
-      <button
-        class="path-action path-preview ${this.previewActive ? 'path-preview-on' : ''}"
-        type="button"
-        aria-pressed=${this.previewActive ? 'true' : 'false'}
-        title=${this.localize.term(this.previewActive ? 'umbraDesktop_previewClose' : 'umbraDesktop_previewOpenTitle')}
-        aria-label=${this.localize.term('umbraDesktop_previewOpen')}
-        @click=${this.#preview}>
-        <umb-icon class="path-preview-icon" name="icon-eye"></umb-icon>
-        <span class="path-preview-label">${this.localize.term('umbraDesktop_previewOpen')}</span>
-      </button>
+      ${compare
+        ? html`<button
+            class="path-action path-compare ${this.compareActive ? 'path-action-on' : ''}"
+            type="button"
+            aria-pressed=${this.compareActive ? 'true' : 'false'}
+            title=${this.localize.term(this.compareActive ? 'umbraDesktop_compareClose' : 'umbraDesktop_compareOpenTitle')}
+            aria-label=${this.localize.term('umbraDesktop_compareOpen')}
+            @click=${this.#compare}>
+            <umb-icon class="path-compare-icon" name="icon-columns-2"></umb-icon>
+            <span class="path-compare-label">${this.localize.term('umbraDesktop_compareOpen')}</span>
+          </button>`
+        : nothing}
+      ${preview
+        ? html`<button
+            class="path-action path-preview ${this.previewActive ? 'path-preview-on' : ''}"
+            type="button"
+            aria-pressed=${this.previewActive ? 'true' : 'false'}
+            title=${this.localize.term(this.previewActive ? 'umbraDesktop_previewClose' : 'umbraDesktop_previewOpenTitle')}
+            aria-label=${this.localize.term('umbraDesktop_previewOpen')}
+            @click=${this.#preview}>
+            <umb-icon class="path-preview-icon" name="icon-eye"></umb-icon>
+            <span class="path-preview-label">${this.localize.term('umbraDesktop_previewOpen')}</span>
+          </button>`
+        : nothing}
     </span>`;
   }
 
@@ -259,6 +290,16 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
   #preview = (event: MouseEvent) => {
     this.dispatchEvent(
       new CustomEvent('umbradesktop-path-preview', { detail: { floating: event.shiftKey }, bubbles: true, composed: true }),
+    );
+  };
+
+  /**
+   * Ask the window to open the comparison, as {@link #preview} asks for the preview.
+   * @param event The click.
+   */
+  #compare = (event: MouseEvent) => {
+    this.dispatchEvent(
+      new CustomEvent('umbradesktop-path-compare', { detail: { floating: event.shiftKey }, bubbles: true, composed: true }),
     );
   };
 
@@ -314,6 +355,7 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
       .path-separator,
       .path-current,
       .path-view-label,
+      .path-compare-label,
       .path-preview-label {
         text-box: trim-both cap alphabetic;
       }
@@ -425,6 +467,7 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
         color: var(--umbradesktop-strip-button-on-text, var(--uui-color-current-contrast));
         box-shadow: var(--umbradesktop-strip-button-on-shadow, none);
       }
+      .path-compare-icon,
       .path-preview-icon {
         flex: none;
         font-size: var(--umbradesktop-strip-icon-size, 16px);

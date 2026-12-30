@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 48px; background: #e9e9ef; color: #1b264f;
+    font: 14px/1.45 Lato, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lede { margin: 0 0 28px; max-width: 760px; color: #4a4f63; }
+  h2 { font-size: 16px; margin: 0 0 2px; }
+  .cap { margin: 0 0 12px; max-width: 760px; color: #4a4f63; }
+  section { margin: 0 0 40px; }
+
+  /* A window, in the Umbraco theme. */
+  .win { border-radius: 8px; overflow: hidden; background: #fff; border: 1px solid #cfd2dc; box-shadow: 0 12px 32px rgba(10,14,40,.28); }
+  .tb { height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 10px; background: #1b264f; color: #fff; }
+  .tb .sp { flex: 1; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 440px; }
+  .strip { height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: #f7f7f7; font-size: 12px; border-bottom: 1px solid #ececf0; }
+  .strip .sp { flex: 1; }
+  .strip .act { display: inline-flex; gap: 5px; align-items: center; color: #1b264f; padding: 3px 6px; }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .main { display: grid; grid-template-columns: 170px minmax(0, 1fr); min-height: 640px; height: calc(100% - 30px); }
+  .tree { border-right: 1px solid #e6e7ea; padding: 14px 0; }
+  .tree b { display: block; padding: 0 16px 12px; }
+  .tree span { display: block; padding: 7px 16px; }
+  .tree .sel { background: #f5c1bc; }
+  .ed { background: #f3f3f5; display: flex; flex-direction: column; }
+  .box { margin: 18px; background: #fff; border: 1px solid #e6e7ea; border-radius: 3px; padding: 16px; }
+  .f { margin: 0 0 18px; }
+  .f b { display: block; margin: 0 0 6px; }
+  .in { border: 1px solid #d8d7d9; border-radius: 3px; padding: 7px 10px; background: #fff; }
+  .blk { border: 1px solid #d8d7d9; border-radius: 3px; padding: 9px 10px; margin: 0 0 4px; }
+  .foot { margin-top: auto; background: #fff; border-top: 1px solid #e6e7ea; padding: 9px 18px; display: flex; justify-content: flex-end; gap: 8px; }
+  .btn { display: inline-block; padding: 7px 14px; border-radius: 3px; font-weight: 700; background: #f3f3f5; color: #1b264f; white-space: nowrap; }
+  .btn.pos { background: #0b8152; color: #fff; }
+  .btn.pri { background: #3544b1; color: #fff; }
+  .btn.off { background: #f3f3f5; color: #9c9da8; }
+  .note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #ffd621; color: #1b264f; padding: 9px 14px; }
+  .note div { flex: 1 1 240px; }
+  .note .btn { background: rgba(255,255,255,.6); padding: 5px 10px; }
+
+  /* The pane. */
+  .pane { background: #fff; border-left: 4px solid #ececf0; display: flex; flex-direction: column; min-width: 0; }
+  .free { border: 1px solid #cfd2dc; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 18px rgba(10,14,40,.14); width: 440px; max-width: 100%; }
+  .panes { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .panes > div { width: 440px; max-width: 100%; }
+  .panes > div > p { margin: 0 0 8px; }
+  .pick { padding: 12px 14px 10px; border-bottom: 1px solid #ececf0; }
+  .pick label { font-weight: 700; display: block; margin: 0 0 5px; }
+  .sel-in { display: flex; justify-content: space-between; align-items: center; border: 1px solid #c4c4c8; border-radius: 3px; padding: 7px 10px; }
+  .hint { color: #62667a; font-size: 13px; margin: 8px 0 0; }
+  .row { padding: 12px 14px; border-bottom: 1px solid #ececf0; }
+  .row > b { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; }
+  .tag { font-weight: 400; font-size: 12px; border-radius: 3px; padding: 1px 6px; background: #ececf4; color: #3b4060; white-space: nowrap; }
+  del { background: #fbe1dd; color: #8a1c0f; text-decoration: line-through; border-radius: 2px; padding: 0 1px; }
+  ins { background: #dcf2e4; color: #0a5c39; text-decoration: underline; border-radius: 2px; padding: 0 1px; }
+  .ba { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .thumb { width: 44px; height: 30px; border-radius: 3px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .t1 { background: linear-gradient(#8fc7ea 55%, #ead9a8 55%); } .t2 { background: linear-gradient(#6fa5c9 45%, #2f6f9c 45%); }
+  .b { border: 1px solid #e0e1e8; border-radius: 3px; margin: 6px 0 0; }
+  .b > div:first-child { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; background: #fafafb; }
+  .b .inner { padding: 8px 10px; border-top: 1px solid #e0e1e8; }
+  .b .inner b { display: block; }
+  .same { padding: 11px 14px; color: #3544b1; border-bottom: 1px solid #ececf0; }
+  .bar { margin-top: auto; padding: 11px 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid #ececf0; }
+  .bar span:first-child { color: #62667a; font-size: 13px; }
+  .grp { padding: 9px 14px; background: #f3f3f8; font-weight: 700; border-bottom: 1px solid #e3e4ec; display: flex; justify-content: space-between; }
+  .opt { display: grid; grid-template-columns: 18px minmax(0,1fr); gap: 8px; border: 1px solid #d8d7d9; border-radius: 3px; padding: 8px 10px; margin: 6px 0 0; }
+  .opt.on { border-color: #3544b1; box-shadow: 0 0 0 1px #3544b1; }
+  .opt i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #7a7d8c; margin-top: 3px; }
+  .opt.on i { border: 4.5px solid #3544b1; }
+  .opt b { display: block; }
+  .done { padding: 12px 14px; background: #e4f4eb; color: #0a5c39; font-weight: 700; }
+  @media (max-width: 1000px) { .cols { grid-template-columns: minmax(0,1fr); } .pane { border-left: 0; border-top: 4px solid #ececf0; } .main { min-height: 0; grid-template-columns: minmax(0,1fr); } .tree { display: none; } .free { border: 1px solid #cfd2dc; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Compare</h1>
+<p class="lede">The pane beside a page that shows what is different. Drawn for the Umbraco theme, with made-up content. The other themes restyle the window around it.</p>
+
+<section>
+<h2>1. Compared with an older version</h2>
+<p class="cap">Opened with a Compare button beside Preview, which is gone while the pane is docked, as with Preview. The direction is always from the other version to what is in the editor now.</p>
+<div class="win">
+  <div class="tb"><svg viewBox="0 0 16 16"><path d="M5 1h6l3 3v8H5zM5 4H2v11h8v-3"/></svg>Content editor<span class="sp"></span><svg viewBox="0 0 16 16"><path d="M3 12h10"/></svg><svg viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/></svg><svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></svg></div>
+  <div class="cols">
+    <div>
+      <div class="strip">Home / <b>Summer deals</b><span class="sp"></span><span class="act"><svg viewBox="0 0 16 16"><path d="M1 8s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5z"/><circle cx="8" cy="8" r="2"/></svg>Preview</span></div>
+      <div class="main">
+        <div class="tree"><b>Content</b><span>Home</span><span class="sel">Summer deals</span><span>Products</span><span>About us</span><span>Recycle Bin</span></div>
+        <div class="ed">
+          <div class="box">
+            <div class="f"><b>Title</b><div class="in">Summer deals for everyone</div></div>
+            <div class="f"><b>Introduction</b><div class="in">Our biggest sale of the year starts on Monday. Everything for the beach is half price until the end of July.</div></div>
+            <div class="f"><b>Image</b><div class="in"><span class="thumb t2"></span>Sea at noon</div></div>
+            <div class="f"><b>Content</b><div class="blk">Text: Get ready for the holidays</div><div class="blk">Quote: I love this shop</div><div class="blk">Product list: Beach</div></div>
+          </div>
+          <div class="foot"><span class="btn">Save</span><span class="btn pos">Save and publish</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="pane">
+      <div class="strip"><svg viewBox="0 0 16 16"><path d="M2 2h12v12H2zM8 2v12"/></svg><b>Compare: Summer deals</b><span class="sp"></span><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-2-4M11 1v3H8"/></svg><svg viewBox="0 0 16 16"><path d="M2 3h12v10H2zM8 8h6"/></svg><svg viewBox="0 0 16 16"><path d="M2 3h12v10H2zM10 3v10M5 6l2 2-2 2"/></svg></div>
+      <div class="pick"><label>Compare with</label><div class="sel-in"><span>12 December, 14:20, Anna de Vries</span><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></div><p class="hint">From 12 December, 14:20 to what you have now</p></div>
+      <div class="row"><b>Title</b>Summer <del>sale</del> <ins>deals for everyone</ins></div>
+      <div class="row"><b>Introduction</b>Our biggest sale of the year starts on <del>Friday</del> <ins>Monday</ins>. Everything for the beach is half price <ins>until the end of July</ins>.</div>
+      <div class="row"><b>Image <span class="tag">All languages</span></b><div class="ba"><span><span class="thumb t1"></span><del>Beach in the morning</del></span><span>→</span><span><span class="thumb t2"></span><ins>Sea at noon</ins></span></div></div>
+      <div class="row"><b>Content <span class="tag">All languages</span></b>
+        <div class="b"><div><span>Quote</span><span class="tag">Changed</span></div><div class="inner"><b>Text</b><del>We</del> <ins>I</ins> love this shop</div></div>
+        <div class="b"><div><span>Product list</span><span class="tag">Added</span></div></div>
+        <div class="b"><div><span>Text</span><span class="tag">Moved up</span></div></div>
+      </div>
+      <div class="same">▸ 12 fields are the same</div>
+      <div class="bar"><span>Goes into your editor. Nothing is saved.</span><span class="btn pri">Restore this version</span></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section>
+<h2>2. A colleague saved the same page</h2>
+<p class="cap">Step 2. The notice gets a Show changes button. In the pane you choose only where you both changed the same field.</p>
+<div class="win" style="margin-bottom:18px"><div class="note"><div><b>Someone else changed this while you were editing it</b><br>Saving now replaces their version with yours.</div><span class="btn">Show changes</span><span class="btn">Keep my changes</span><span class="btn">Discard mine, load theirs</span></div></div>
+<div class="panes">
+  <div><p><b>Before you choose</b></p>
+    <div class="pane free">
+      <div class="pick"><label>Compare with</label><div class="sel-in"><span>What was just saved</span><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></div></div>
+      <div class="grp"><span>Changed by both of you</span><span>1</span></div>
+      <div class="row"><b>Title</b>
+        <div class="opt"><i></i><div><b>Mine</b>Summer deals <ins>for everyone</ins></div></div>
+        <div class="opt"><i></i><div><b>Theirs</b>Summer deals <ins>start Monday</ins></div></div>
+      </div>
+      <div class="grp"><span>Changed by them, comes along</span><span>2</span></div>
+      <div class="row"><b>Image <span class="tag">All languages</span></b><div class="ba"><span><span class="thumb t1"></span><del>Beach in the morning</del></span><span>→</span><span><span class="thumb t2"></span><ins>Sea at noon</ins></span></div></div>
+      <div class="row"><b>Introduction <span class="tag">German</span></b>Unser größter Verkauf <del>beginnt bald</del> <ins>beginnt am Montag</ins></div>
+      <div class="grp"><span>▸ Changed by you, stays</span><span>3</span></div>
+      <div class="bar"><span>Choose for 1 field</span><span class="btn off">Combine</span></div>
+    </div>
+  </div>
+  <div><p><b>After Combine</b></p>
+    <div class="pane free">
+      <div class="done">Combined in your editor. Save to keep it.</div>
+      <div class="pick"><label>Compare with</label><div class="sel-in"><span>Last saved version</span><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></div><p class="hint">From the version that was just saved to what you have now</p></div>
+      <div class="row"><b>Title</b>Summer deals <del>start Monday</del> <ins>for everyone</ins></div>
+      <div class="row"><b>Call to action</b><del>Shop now</del> <ins>See all deals</ins></div>
+      <div class="row"><b>Hide in navigation <span class="tag">All languages</span></b><del>Yes</del> → <ins>No</ins></div>
+      <div class="row"><b>Tags</b>summer, beach<ins>, sale</ins></div>
+      <div class="same">▸ 12 fields are the same</div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section>
+<h2>3. The list, and the other states</h2>
+<p class="cap">The line under the older versions explains why a draft from yesterday is not there.</p>
+<div class="panes">
+  <div><p><b>Choosing</b></p>
+    <div class="pane free">
+      <div class="pick"><label>Compare with</label><div class="sel-in"><span>Published version</span><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></div></div>
+      <div class="row" style="background:#ececf8">Published version</div>
+      <div class="row">Last saved version</div>
+      <div class="grp"><span>Older versions</span></div>
+      <div class="row">12 December, 14:20, Anna de Vries</div>
+      <div class="row">3 December, 09:05, Tom Bakker</div>
+      <div class="row">21 November, 16:48, Anna de Vries</div>
+      <div class="row hint" style="margin:0">Umbraco keeps a version each time the page is published.</div>
+    </div>
+  </div>
+  <div><p><b>Before publishing, with another language that differs</b></p>
+    <div class="pane free">
+      <div class="pick"><label>Compare with</label><div class="sel-in"><span>Published version</span><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></div><p class="hint">From what is live to what you have now</p></div>
+      <div class="row"><b>Title</b>Summer deals <ins>for everyone</ins></div>
+      <div class="row"><b>Introduction</b>Formatting changed</div>
+      <div class="same">▸ 14 fields are the same</div>
+      <div class="same">German also differs</div>
+      <div class="bar"><span>Goes into your editor. Nothing is saved.</span><span class="btn">Go back to the published version</span></div>
+    </div>
+  </div>
+</div>
+</section>
+</main>
+</body>
+</html>
