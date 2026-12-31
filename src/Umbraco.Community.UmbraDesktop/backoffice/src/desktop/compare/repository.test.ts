@@ -43,7 +43,6 @@ it('gives an older version', async () => {
   DocumentVersionService.getDocumentVersionById = (async () => ({ data: CAPTURED_OLD })) as never;
   const page = await repository.version('v1');
   expect(page.values).to.have.length(CAPTURED_OLD.values.length);
-  expect(page.template).to.equal(undefined);
 });
 
 it('tells a version that is gone from one that could not be fetched', async () => {
@@ -54,12 +53,22 @@ it('tells a version that is gone from one that could not be fetched', async () =
   expect(failed).to.be.instanceOf(Error).and.to.not.be.instanceOf(UmbraDesktopVersionGone);
 });
 
-it('does not believe that a published page has no template, which Umbraco says of every page', async () => {
-  DocumentService.getDocumentByIdPublished = (async () => ({ data: { ...CAPTURED_NOW, template: null } })) as never;
-  expect((await repository.published('d')).template).to.equal(undefined);
-  DocumentService.getDocumentByIdPublished = (async () => ({ data: { ...CAPTURED_NOW, template: { id: 't' } } })) as never;
-  expect((await repository.published('d')).template).to.equal('t');
+it('gives what is live, with since when for each language that is', async () => {
+  const variants = [
+    { culture: 'en-US', segment: null, name: 'Page', state: 'PublishedPendingChanges', publishDate: '2026-12-12T10:00:00Z' },
+    { culture: 'nl-NL', segment: null, name: 'Pagina', state: 'Draft', publishDate: null },
+  ];
+  DocumentService.getDocumentByIdPublished = (async () => ({ data: { ...CAPTURED_NOW, variants } })) as never;
+  const live = await repository.published('d');
+  expect(live?.page.values).to.have.length(CAPTURED_NOW.values.length);
+  expect([...live!.since]).to.deep.equal([['en-US', '2026-12-12T10:00:00Z']]);
 });
+
+it('gives nothing for a page that is not published', async () => {
+  DocumentService.getDocumentByIdPublished = (() => Promise.reject(new UmbApiError('x', 404, null, { status: 404, title: 'x', type: 'Error' }))) as never;
+  expect(await repository.published('d')).to.equal(undefined);
+});
+
 
 it('lists the older versions without the current draft and the current published one, and says where the next part starts', async () => {
   const item = (id: string, more = {}) => ({ id, user: { id: 'u' }, versionDate: '2026-12-01', isCurrentDraftVersion: false, isCurrentPublishedVersion: false, ...more });
@@ -68,9 +77,18 @@ it('lists the older versions without the current draft and the current published
     asked = options.query;
     return { data: { total: 5, items: [item('draft', { isCurrentDraftVersion: true }), item('live', { isCurrentPublishedVersion: true }), item('old')] } };
   }) as never;
-  repository.userNames = async () => new Map([['u', 'Anna']]);
+  repository.users = async () => new Map([['u', { key: 'u', name: 'Anna', avatars: ['a.png'] }]]);
   const list = await repository.versions('d', 'en-US');
   expect(asked).to.include({ documentId: 'd', culture: 'en-US', skip: 0 });
-  expect(list.items).to.deep.equal([{ id: 'old', date: '2026-12-01', user: 'Anna' }]);
+  expect(list.items).to.deep.equal([{ id: 'old', date: '2026-12-01', user: { key: 'u', name: 'Anna', avatars: ['a.png'] } }]);
+  expect(list.publishedBy).to.include({ key: 'u', name: 'Anna' });
   expect([list.more, list.next]).to.deep.equal([true, 3]);
+});
+
+it('knows whether a page that is not live has anything older', async () => {
+  const answer = (total: number) => (DocumentVersionService.getDocumentVersion = (async () => ({ data: { total, items: [] } })) as never);
+  answer(1);
+  expect(await repository.hasOlderVersions('d'), 'only the draft itself').to.equal(false);
+  answer(2);
+  expect(await repository.hasOlderVersions('d')).to.equal(true);
 });

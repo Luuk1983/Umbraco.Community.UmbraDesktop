@@ -1,8 +1,8 @@
-import { diffBlocksOf, isRichText, isEmptyValue } from '../field-diff';
+import { diffBlocksOf, isEmptyValue, isRichText } from '../field-diff';
 import type { UmbraDesktopCompareLookup } from '../lookup';
 import type { UmbraDesktopCompareVariant } from '../rows';
 import { diffRichText, diffText } from '../text-diff';
-import { beforeAfter, markedStyles, markedText } from './marked';
+import { markedStyles, markedText } from './marked';
 import { asWords, valueKind } from './value-kind';
 import './blocks.element.js';
 import './editor.element.js';
@@ -19,11 +19,8 @@ const MARKUP_TERMS = {
 } as const;
 
 /**
- * One field's two values, in the way that fits what it holds (`value-kind.ts`). With `same` set it
- * shows the one value, so an older version can be read as a whole.
- *
- * A value in its own editor is the older one, with the new one left out: that is in the page beside the
- * pane, in the same editor. `showNewer` is for where it is not.
+ * A field's value in the other version, looking the way it looked, with what is not the same in the editor
+ * marked in it. The editor's own value is only read to find that: it is in the page beside the pane.
  */
 @customElement('umbradesktop-compare-value')
 export class UmbraDesktopCompareValueElement extends UmbLitElement {
@@ -31,7 +28,7 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   @property({ attribute: false })
   editorAlias = '';
 
-  /** The other version's value. Not `before`, which every element already has as a method. */
+  /** The other version's value, which is the one shown. Not `before`, which every element already has as a method. */
   @property({ attribute: false })
   older: unknown;
 
@@ -50,10 +47,6 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   /** The language and segment on screen, for an editor whose value depends on it. */
   @property({ attribute: false })
   variant?: UmbraDesktopCompareVariant;
-
-  /** Whether an editor for the new value is needed as well, because it is not on screen in the page. */
-  @property({ attribute: false })
-  showNewer = false;
 
   /**
    * Whether the field is in a block. Blocks in a block are then always listed: an editor would show only
@@ -89,65 +82,57 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   }
 
   /**
-   * A term, for the helpers that draw marked text.
+   * A term, for the helper that marks text.
    * @param key The key.
    * @returns The words.
    */
   #term = (key: string) => this.localize.term(key);
 
   /**
-   * Two short values in words, or "Changed" when the words do not show what changed.
-   * @param before The one.
-   * @param after The other.
+   * A remark about the value, under it.
+   * @param key The term.
    * @returns The template.
    */
-  #words(before: string, after: string) {
-    if (this.same) return html`<div class="text">${before}</div>`;
-    if (before === after) return html`<span class="note">${this.#term('umbraDesktop_compareChanged')}</span>`;
-    return beforeAfter(before, after, this.#term);
+  #note(key: string) {
+    return html`<div class="note">${this.#term(key)}</div>`;
   }
 
   /**
    * A date as this person reads one. The time is left out when the page has none.
-   * @param value The stored text.
    * @returns The date, or the stored text when it is not one.
    */
-  #date(value: unknown): string {
-    if (typeof value !== 'string' || !value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    const hasTime = [this.older, this.newer].some((side) => typeof side === 'string' && /\d:\d/.test(side) && !/00:00:00/.test(side));
+  #date(): string {
+    const stored = String(this.older);
+    const date = new Date(stored);
+    if (Number.isNaN(date.getTime())) return stored;
     const day = { day: 'numeric', month: 'long', year: 'numeric' } as const;
-    const options: Intl.DateTimeFormatOptions = hasTime ? { ...day, hour: 'numeric', minute: '2-digit' } : day;
+    const options: Intl.DateTimeFormatOptions = /\d:\d/.test(stored) && !/00:00:00/.test(stored) ? { ...day, hour: 'numeric', minute: '2-digit' } : day;
     return this.lookup?.formatDate(date, options) ?? this.localize.date(date, options);
   }
 
-  /**
-   * A colour as a swatch with its name.
-   * @param value The stored colour, on its own or with a label.
-   * @returns The template, or nothing when there is none.
-   */
-  #colour(value: unknown) {
-    const held = (typeof value === 'string' ? { value } : value) as { value?: string; label?: string } | null | undefined;
+  /** A colour as a swatch with its name. */
+  #colour() {
+    const held = (typeof this.older === 'string' ? { value: this.older } : this.older) as { value?: string; label?: string } | null | undefined;
     if (!held?.value) return nothing;
     const colour = /^[0-9a-f]{3,8}$/i.test(held.value) ? `#${held.value}` : held.value;
     const label = held.label && held.label !== held.value ? held.label : colour;
     return html`<span class="swatch" style="background:${colour}" aria-hidden="true"></span>${label}`;
   }
 
-  /** The text of a rich text, what else changed in it, and the blocks inside. */
+  /** A rich text, what else changed in it, and the blocks inside that differ. */
   #richText() {
     const markup = (value: unknown) => (isRichText(value) ? value.markup : '');
     const diff = diffRichText(markup(this.older), markup(this.newer));
-    const blocks = diffBlocksOf(this.older, this.newer);
-    const changedWords = diff.parts.some((part) => part.kind !== 'same');
+    const blocks = diffBlocksOf(this.older, this.newer).filter((block) => !block.same);
+    const editor = this.#editor();
     return html`
-      ${this.same || changedWords ? markedText(diff.parts, this.#term) : nothing}
-      ${diff.markupOnly && !this.same ? html`<span class="note">${this.#term(MARKUP_TERMS[diff.markupOnly])}</span>` : nothing}
-      ${changedWords && diff.linksChanged ? html`<div class="note">${this.#term('umbraDesktop_compareLinks')}</div>` : nothing}
-      ${blocks.length && (this.same || blocks.some((block) => !block.same))
-        ? html`<umbradesktop-compare-blocks .blocks=${blocks} .same=${this.same} .variant=${this.variant} .lookup=${this.lookup}></umbradesktop-compare-blocks>`
-        : nothing}
+      ${editor
+        ? this.#inEditor(diff.parts)
+        : html`<div class="text">${markedText(diff.parts, this.#term)}</div>`}
+      ${this.same
+        ? nothing
+        : html`${diff.markupOnly ? this.#note(MARKUP_TERMS[diff.markupOnly]) : diff.linksChanged ? this.#note('umbraDesktop_compareLinks') : nothing}
+          ${blocks.length ? this.#blocks(blocks) : nothing}`}
     `;
   }
 
@@ -161,71 +146,61 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   }
 
   /**
-   * A value in the field's own editor.
-   * @param value The value.
+   * The value in the field's own editor.
+   * @param parts Its text in parts, for an editor that shows it as text.
    * @returns The template.
    */
-  #inEditor(value: unknown) {
+  #inEditor(parts?: ReturnType<typeof diffText>) {
     const editor = this.#editor();
-    if (isEmptyValue(this.editorAlias, value)) return html`<span class="empty">${this.#term('umbraDesktop_compareEmpty')}</span>`;
     return html`<umbradesktop-compare-editor
       .editor=${editor}
-      .value=${value}
+      .value=${this.older}
       .variant=${this.variant}
+      .parts=${this.same ? undefined : parts}
       @umbradesktop-compare-editor-failed=${() => (this._failedEditor = editor?.uiAlias)}></umbradesktop-compare-editor>`;
   }
 
-  /** The older value in the field's own editor, and the new one when it is not in the page. */
-  #editors() {
-    return html`
-      <div class="caption">${this.#term('umbraDesktop_compareBefore')}</div>
-      ${this.#inEditor(this.older)}
-      ${this.showNewer
-        ? html`<div class="caption">${this.#term('umbraDesktop_compareNow')}</div>
-            ${this.#inEditor(this.newer)}`
-        : nothing}
-    `;
+  /**
+   * Blocks, each opening to its own fields.
+   * @param blocks The blocks.
+   * @returns The template.
+   */
+  #blocks(blocks: ReturnType<typeof diffBlocksOf>) {
+    return html`<umbradesktop-compare-blocks
+      .blocks=${blocks}
+      .dataTypeKey=${this.dataTypeKey}
+      .variant=${this.variant}
+      .lookup=${this.lookup}></umbradesktop-compare-blocks>`;
   }
 
   /** The value, by its kind. */
   #body() {
-    const { older: before, newer: after, editorAlias, same } = this;
-    if (same && isEmptyValue(editorAlias, before)) return html`<span class="empty">${this.#term('umbraDesktop_compareEmpty')}</span>`;
+    const { older, newer, editorAlias, same } = this;
     const editor = this.#editor();
-    const kind = valueKind(editorAlias, before, after, (alias) => !!this.lookup?.hasSummary(alias), editor?.uiAlias);
-    // Nothing to mark or to list when both are the same, so then everything can look the way it does.
-    if (same && editor && !(kind === 'blocks' && this.inBlock)) return this.#inEditor(before);
+    const kind = valueKind(editorAlias, older, newer, (alias) => !!this.lookup?.hasSummary(alias), editor?.uiAlias);
+    // Before anything is said to be empty: a list that was empty still says which blocks came after it.
+    if (kind === 'blocks' && (!same || this.inBlock || !editor)) {
+      const blocks = diffBlocksOf(older, newer);
+      if (blocks.length) return this.#blocks(blocks);
+    }
+    if (isEmptyValue(editorAlias, older)) return html`<span class="empty">${this.#term('umbraDesktop_compareEmpty')}</span>`;
+    if (kind === 'rich') return this.#richText();
+    // Text is only drawn here to mark words in it, in a box that looks like the field it is typed in.
+    if (kind === 'text' && !(same && editor)) return html`<div class="text">${markedText(diffText(asWords(older), asWords(newer)), this.#term)}</div>`;
+    if (editor) return this.#inEditor();
     switch (kind) {
-      case 'editor':
-        return this.#editors();
-      case 'rich':
-        return this.#richText();
-      case 'blocks':
-        return html`<umbradesktop-compare-blocks
-          .blocks=${diffBlocksOf(before, after)}
-          .same=${same}
-          .variant=${this.variant}
-          .lookup=${this.lookup}></umbradesktop-compare-blocks>`;
-      case 'text':
-        return markedText(same ? diffText(asWords(before), asWords(before)) : diffText(asWords(before), asWords(after)), this.#term);
-      case 'toggle': {
-        const word = (value: unknown) => this.#term(value ? 'general_yes' : 'general_no');
-        return this.#words(word(before), word(after));
-      }
+      case 'toggle':
+        return this.#term(older ? 'general_yes' : 'general_no');
       case 'date':
-        return this.#words(this.#date(before), this.#date(after));
+        return this.#date();
       case 'colour':
-        return same ? this.#colour(before) : beforeAfter(this.#colour(before), this.#colour(after), this.#term);
+        return this.#colour();
       case 'words':
-        return this.#words(asWords(before), asWords(after));
+        return asWords(older);
       case 'summary':
-        return html`<umbradesktop-compare-summary
-          .editorAlias=${editorAlias}
-          .older=${before}
-          .newer=${after}
-          .same=${same}></umbradesktop-compare-summary>`;
+        return html`<umbradesktop-compare-summary .editorAlias=${editorAlias} .value=${older}></umbradesktop-compare-summary>`;
       default:
-        return html`<span class="note">${this.#term(same ? 'umbraDesktop_compareUnknown' : 'umbraDesktop_compareChanged')}</span>`;
+        return html`<span class="note">${this.#term('umbraDesktop_compareUnknown')}</span>`;
     }
   }
 
@@ -238,6 +213,19 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   static override styles = [
     markedStyles,
     css`
+      /* The look of Umbraco's own text field when it is readonly. The line breaks somebody typed are part of
+         the text. An address without a space must not push the pane wider than it is. */
+      .text {
+        box-sizing: border-box;
+        min-height: var(--uui-size-11);
+        padding: 5px var(--uui-size-space-3);
+        border: 1px solid var(--uui-color-disabled-standalone, var(--uui-color-border));
+        border-radius: var(--uui-border-radius);
+        background: var(--uui-color-disabled);
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
       .swatch {
         display: inline-block;
         width: 1em;
@@ -247,16 +235,10 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
         border: 1px solid var(--uui-color-border);
         border-radius: 2px;
       }
-      .caption {
-        color: var(--uui-color-text-alt);
-        font-size: 12px;
-      }
-      umbradesktop-compare-editor + .caption,
-      .empty + .caption {
+      .note,
+      umbradesktop-compare-editor + umbradesktop-compare-blocks,
+      .note + umbradesktop-compare-blocks {
         margin-top: var(--uui-size-space-2);
-      }
-      umbradesktop-compare-blocks {
-        margin-top: var(--uui-size-space-1);
       }
     `,
   ];

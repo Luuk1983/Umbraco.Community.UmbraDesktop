@@ -5,7 +5,7 @@ import { UmbElementControllerHost } from '@umbraco-cms/backoffice/controller-api
 
 /** A content type for a test, with only what the order reads. */
 function type(unique: string, more: Partial<UmbraDesktopCompareContentType>): UmbraDesktopCompareContentType {
-  return { unique, name: unique, icon: '', containers: [], properties: [], variesByCulture: true, ...more };
+  return { unique, name: unique, icon: `icon-${unique}`, containers: [], properties: [], variesByCulture: true, ...more };
 }
 
 const field = (alias: string, container: string | null, sortOrder: number) => ({
@@ -58,8 +58,31 @@ describe('orderedFields', () => {
     expect(orderedFields([page, composition]).map((f) => f.alias)).to.deep.equal(['a', 'b', 'c', 'd']);
   });
 
-  it('gives each field its own label', () => {
-    expect(orderedFields([type('page', { properties: [field('a', null, 0)] })])[0]).to.include({ label: 'A', key: 'p-a' });
+  it('says in which tab and group each field sits, merged ones as one', () => {
+    const page = type('page', {
+      containers: [
+        { id: 'main', name: 'Main', type: 'Tab', parent: null, sortOrder: 1 },
+        { id: 'texts', name: 'Texts', type: 'Group', parent: { id: 'main' }, sortOrder: 0 },
+      ],
+      properties: [field('title', 'texts', 0), field('loose', 'main', 0), field('top', null, 0)],
+    });
+    const composition = type('comp', {
+      containers: [
+        { id: '8', name: 'Main', type: 'Tab', parent: null, sortOrder: 9 },
+        { id: '9', name: 'Texts', type: 'Group', parent: { id: '8' }, sortOrder: 9 },
+      ],
+      properties: [field('intro', '9', 1)],
+    });
+    expect(orderedFields([page, composition]).map((f) => [f.alias, f.tab, f.group])).to.deep.equal([
+      ['top', undefined, undefined],
+      ['loose', 'Main', undefined],
+      ['title', 'Main', 'Texts'],
+      ['intro', 'Main', 'Texts'],
+    ]);
+  });
+
+  it('gives each field its own label and description', () => {
+    expect(orderedFields([type('page', { properties: [{ ...field('a', null, 0), description: 'What it is for' }] })])[0]).to.include({ label: 'A', key: 'p-a', description: 'What it is for' });
   });
 });
 
@@ -82,7 +105,7 @@ describe('UmbraDesktopCompareTypes', () => {
     const { loader } = types({ page: part('page', 'a', ['seo']), seo: part('seo', 'b', ['base']), base: part('base', 'c') });
     await loader.load(['page']);
     expect(loader.get('page')?.fields.map((f) => f.alias)).to.have.members(['a', 'b', 'c']);
-    expect(loader.get('page')?.name).to.equal('page');
+    expect(loader.get('page')).to.include({ name: 'page', icon: 'icon-page' });
   });
 
   it('fetches each type once, whoever asks', async () => {
@@ -96,6 +119,6 @@ describe('UmbraDesktopCompareTypes', () => {
   it('settles for no labels when a type cannot be read, so nothing waits for it', async () => {
     const { loader } = types({});
     await loader.load(['gone']);
-    expect(loader.get('gone')).to.deep.equal({ name: '', fields: [] });
+    expect(loader.get('gone')).to.deep.equal({ name: '', icon: undefined, fields: [] });
   });
 });

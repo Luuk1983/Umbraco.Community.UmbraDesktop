@@ -16,7 +16,7 @@ const FIELDS = [...new Set(CAPTURED_NOW.values.map((v) => v.alias))].map((alias)
 
 /** An editor that holds a page in memory, and writes down what is done to it. */
 function editorWith(model: { values: unknown[]; variants: unknown[] }, options: { readOnly?: string[]; broken?: string[] } = {}) {
-  const page = JSON.parse(JSON.stringify(model)) as { values: Array<Record<string, unknown>>; variants: Array<Record<string, unknown>>; template: unknown };
+  const page = JSON.parse(JSON.stringify(model)) as { values: Array<Record<string, unknown>>; variants: Array<Record<string, unknown>> };
   const calls: string[] = [];
   const editor: UmbraDesktopWorkspaceEditor = {
     async setValue(alias, value, variant) {
@@ -29,10 +29,6 @@ function editorWith(model: { values: unknown[]; variants: unknown[] }, options: 
       calls.push(`name:${variant.culture ?? ''}`);
       page.variants.find((v) => v.culture === variant.culture)!.name = name;
     },
-    setTemplate(unique) {
-      calls.push('template');
-      page.template = unique ? { unique } : null;
-    },
     onChange: () => () => undefined,
     mayView: () => true,
     mayEdit: (key) => !options.readOnly?.includes(key),
@@ -42,7 +38,7 @@ function editorWith(model: { values: unknown[]; variants: unknown[] }, options: 
   return { editor, page, calls };
 }
 
-const rows = (before: unknown, after: unknown) => compareRows(toComparable(before), toComparable(after), FIELDS, english).rows;
+const rows = (before: unknown, after: unknown) => compareRows(toComparable(before), toComparable(after), FIELDS, english);
 
 describe('restoreInto', () => {
   it('leaves nothing that differs in the language shown and in the shared fields', async () => {
@@ -96,12 +92,16 @@ describe('restoreInto', () => {
     expect(calls).to.include('link:');
   });
 
-  it('puts the name and the template back', async () => {
-    const before = { ...CAPTURED_OLD, template: { unique: 'old-template' } };
+  it('puts the name back', async () => {
     const { editor, page } = editorWith(CAPTURED_NOW);
-    await restoreInto(editor, rows(before, CAPTURED_NOW), english);
+    await restoreInto(editor, rows(CAPTURED_OLD, CAPTURED_NOW), english);
     expect(page.variants.map((v) => v.name)).to.deep.equal(['Compare old', 'Vergelijk']);
-    expect(page.template).to.deep.equal({ unique: 'old-template' });
+  });
+
+  it('restores one field and leaves the others', async () => {
+    const { editor, calls } = editorWith(CAPTURED_NOW);
+    await restoreInto(editor, rows(CAPTURED_OLD, CAPTURED_NOW).filter((r) => r.alias === 'tags'), english);
+    expect(calls).to.deep.equal(['tags:']);
   });
 
   it('keeps the name when the older version had none in this language', async () => {

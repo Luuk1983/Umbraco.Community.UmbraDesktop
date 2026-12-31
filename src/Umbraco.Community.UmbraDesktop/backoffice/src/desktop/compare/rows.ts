@@ -1,4 +1,4 @@
-import { diffFields } from './field-diff';
+import { diffFields, sameValue } from './field-diff';
 import type { UmbraDesktopCompareField } from './labels';
 import type { UmbraDesktopComparable, UmbraDesktopFieldDifference } from './types';
 
@@ -10,12 +10,18 @@ export interface UmbraDesktopCompareVariant {
   segment: string | null;
 }
 
-/** One row of the pane: a field of the page, its name or its template. */
+/** One row of the pane: a field of the page, or its name. */
 export interface UmbraDesktopCompareRow extends UmbraDesktopFieldDifference {
-  /** What the row is about. A name and a template have no alias, and the pane has a label for them. */
-  kind: 'name' | 'field' | 'template';
-  /** The field's label, empty for a name and a template. */
+  /** What the row is about. A name has no alias, and the pane has a label for it. */
+  kind: 'name' | 'field';
+  /** The field's label, empty for a name. */
   label: string;
+  /** What the field says under its label. */
+  description?: string;
+  /** The tab the field is on. */
+  tab?: string;
+  /** The group the field is in. */
+  group?: string;
   /** The key of the property type, when the page still has the field. */
   propertyKey?: string;
   /** The key of its data type, for the same fields. */
@@ -24,26 +30,25 @@ export interface UmbraDesktopCompareRow extends UmbraDesktopFieldDifference {
   shared: boolean;
 }
 
-/** What two versions of a page come down to, for one language. */
-export interface UmbraDesktopCompareResult {
-  /** Every row, in the order of the page, the ones that are the same included. */
-  rows: UmbraDesktopCompareRow[];
-  /** The other languages and segments in which something differs. */
-  otherVariants: UmbraDesktopCompareVariant[];
+/**
+ * The page's name in one language and segment.
+ * @param page The page.
+ * @param variant The language and segment.
+ * @returns The name, empty when it has none there.
+ */
+function nameIn(page: UmbraDesktopComparable, { culture, segment }: UmbraDesktopCompareVariant): string {
+  return page.names.find((name) => name.culture === culture && name.segment === segment)?.name ?? '';
 }
 
 /**
  * Compare two versions of a page for one language and segment. Pure.
- *
- * What another language holds is not shown but never kept quiet either: `otherVariants` names it. That
- * is also why the whole page is compared each time and not only the language on screen.
  * @param before The other version.
  * @param after The editor's version.
  * @param fields The page's fields, in order.
  * @param variant The language and segment to show.
  * @param mayView Whether this person may see a field. One they may not see is left out entirely: the
  * editor does not show it either, and a mention of it would give away that it changed.
- * @returns The rows, and where else something differs.
+ * @returns The page's name and every field, in the order of the page, the ones that are the same included.
  */
 export function compareRows(
   before: UmbraDesktopComparable,
@@ -51,11 +56,9 @@ export function compareRows(
   fields: ReadonlyArray<UmbraDesktopCompareField>,
   variant: UmbraDesktopCompareVariant,
   mayView: (field: UmbraDesktopCompareField) => boolean = () => true,
-): UmbraDesktopCompareResult {
+): UmbraDesktopCompareRow[] {
   const hasLanguages = [...before.names, ...after.names].some((name) => name.culture !== null);
   const known = new Map(fields.map((field) => [field.alias, field]));
-  const others = new Map<string, UmbraDesktopCompareVariant>();
-  const noteOther = ({ culture, segment }: UmbraDesktopCompareVariant) => others.set(`${culture}|${segment}`, { culture, segment });
 
   /** Whether a value belongs on screen: this language's or every language's, and the same for segments. */
   const isShown = (value: UmbraDesktopCompareVariant & { alias: string }) =>
@@ -63,36 +66,23 @@ export function compareRows(
     (value.segment === variant.segment || (value.segment === null && !known.get(value.alias)?.variesBySegment));
 
   const byAlias = new Map<string, UmbraDesktopFieldDifference[]>();
-  for (const found of diffFields(before.values, after.values)) {
-    const field = known.get(found.alias);
-    if (field && !mayView(field)) continue;
-    if (isShown(found)) byAlias.set(found.alias, [...(byAlias.get(found.alias) ?? []), found]);
-    else if (!found.same) noteOther(found);
+  // Only what is on screen is compared: another language can hold as many blocks as this one.
+  for (const found of diffFields(before.values.filter(isShown), after.values.filter(isShown))) {
+    byAlias.set(found.alias, [...(byAlias.get(found.alias) ?? []), found]);
   }
 
-  const nameIn = (page: UmbraDesktopComparable, { culture, segment }: UmbraDesktopCompareVariant) =>
-    page.names.find((name) => name.culture === culture && name.segment === segment)?.name ?? '';
-  for (const other of [...before.names, ...after.names]) {
-    if (other.culture === variant.culture && other.segment === variant.segment) continue;
-    if (nameIn(before, other) !== nameIn(after, other)) noteOther(other);
-  }
-
-  const nothing = { alias: '', editorAlias: '', culture: null, segment: null, label: '', shared: false };
+  const names = { before: nameIn(before, variant), after: nameIn(after, variant) };
   const rows: UmbraDesktopCompareRow[] = [
-    {
-      ...nothing,
-      ...variant,
-      kind: 'name',
-      before: nameIn(before, variant),
-      after: nameIn(after, variant),
-      same: nameIn(before, variant) === nameIn(after, variant),
-    },
+    { alias: '', editorAlias: '', ...variant, kind: 'name', label: '', shared: false, ...names, same: names.before === names.after },
   ];
   const addField = (found: UmbraDesktopFieldDifference, label: string, field?: UmbraDesktopCompareField) =>
     rows.push({
       ...found,
       kind: 'field',
       label,
+      description: field?.description,
+      tab: field?.tab,
+      group: field?.group,
       propertyKey: field?.key,
       dataTypeKey: field?.dataTypeKey,
       shared: hasLanguages && found.culture === null,
@@ -104,15 +94,20 @@ export function compareRows(
     for (const found of byAlias.get(field.alias) ?? [{ ...empty, culture }]) addField(found, field.label, field);
   }
   for (const [alias, found] of byAlias) if (!known.has(alias)) found.forEach((value) => addField(value, alias));
-  if (before.template !== undefined && after.template !== undefined) {
-    rows.push({
-      ...nothing,
-      kind: 'template',
-      before: before.template,
-      after: after.template,
-      same: before.template === after.template,
-      shared: hasLanguages,
-    });
-  }
-  return { rows, otherVariants: [...others.values()] };
+  return rows;
+}
+
+/**
+ * Whether a field, or the page's name, was changed in the editor and not saved: its value then exists
+ * nowhere else, and restoring over it loses it. Pure.
+ * @param row The row.
+ * @param saved The page as last saved.
+ * @param now The page as it is in the editor.
+ * @returns True when it was.
+ */
+export function isUnsaved(row: UmbraDesktopCompareRow, saved: UmbraDesktopComparable, now: UmbraDesktopComparable): boolean {
+  if (row.kind === 'name') return nameIn(saved, row) !== nameIn(now, row);
+  const held = (page: UmbraDesktopComparable) =>
+    page.values.find((value) => value.alias === row.alias && value.culture === row.culture && value.segment === row.segment)?.value;
+  return !sameValue(row.editorAlias, held(saved), held(now));
 }

@@ -28,11 +28,6 @@ export interface UmbraDesktopComparable {
   values: UmbraDesktopCompareValue[];
   /** Its names. */
   names: UmbraDesktopCompareName[];
-  /**
-   * The key of its template, null when it has none, and undefined when the answer did not say, as an
-   * older version's does not. An unknown template is not compared.
-   */
-  template: string | null | undefined;
 }
 
 /** One field in two versions. */

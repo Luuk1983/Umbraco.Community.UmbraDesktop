@@ -2,13 +2,17 @@ import { isEmptyValue } from '../field-diff';
 import type { UmbraDesktopCompareLookup } from '../lookup';
 import type { UmbraDesktopCompareVariant } from '../rows';
 import type { UmbraDesktopBlockDifference, UmbraDesktopFieldDifference } from '../types';
-import { markedStyles } from './marked';
+import { BLOCK_TINT, FIELD_TINT, markedStyles } from './marked';
 import './value.element.js';
 import { css, customElement, html, nothing, property, repeat, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
+import '@umbraco-cms/backoffice/ufm';
 
 /** Up to this many changed blocks are open from the start; more than that and the list is easier folded. */
 const OPEN_LIMIT = 10;
+
+/** Stands in a term for the block's name, which is an element and not a word. */
+const NAME_PLACE = '\u0000';
 
 /** A field of a block that is ready to draw. */
 interface BlockField {
@@ -19,18 +23,19 @@ interface BlockField {
 }
 
 /**
- * The blocks of a field: what was added, removed, moved or changed, each opening to its own fields. The
- * fields are drawn by the same element that draws a page's, so a block in a block works however deep.
+ * The blocks of a field in the other version, each opening to its own fields. One that differs is yellow,
+ * and one that is only in the editor is a dashed line, since it is not in this version. The fields are drawn
+ * by the same element that draws a page's, so a block in a block works however deep.
  */
 @customElement('umbradesktop-compare-blocks')
 export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
-  /** Every block of either version, the same ones included. */
+  /** The blocks, in the order of the other version. */
   @property({ attribute: false })
   blocks: ReadonlyArray<UmbraDesktopBlockDifference> = [];
 
-  /** Whether the whole field is the same, so its blocks are here to be read. */
+  /** The key of the field's data type, which says what a block of each type is called. */
   @property({ attribute: false })
-  same = false;
+  dataTypeKey?: string;
 
   /** The language and segment on screen. */
   @property({ attribute: false })
@@ -48,38 +53,56 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   private _toggled: ReadonlyMap<string, boolean> = new Map();
 
   /**
-   * What happened to a block, in a word or two each.
+   * What is not the same about a block besides its fields, which are marked where they are.
    * @param block The block.
-   * @returns The words.
+   * @returns The words, one or two each.
    */
-  #marks(block: UmbraDesktopBlockDifference): string[] {
+  #remarks(block: UmbraDesktopBlockDifference): string[] {
     const term = (key: string, ...args: string[]) => this.localize.term(`umbraDesktop_${key}`, ...args);
-    if (block.presence === 'added') return [term('compareAdded')];
-    if (block.presence === 'removed') return [term('compareRemoved')];
+    if (block.presence === 'removed') return [term('compareBlockGone')];
     return [
-      ...(block.moved ? [term({ up: 'compareMovedUp', down: 'compareMovedDown', elsewhere: 'compareMoved' }[block.moved])] : []),
-      ...(this.#isRewritten(block) ? [term('compareChanged')] : []),
-      ...(block.layoutChanged ? [term('compareLayout')] : []),
+      ...(block.moved ? [term('compareBlockElsewhere')] : []),
+      ...(block.layoutChanged ? [term('compareBlockLayout')] : []),
       ...block.shown.map(({ culture, now }) =>
         culture
-          ? term(now ? 'compareShownIn' : 'compareHiddenIn', this.lookup?.languageName(culture) ?? culture)
-          : term(now ? 'compareShown' : 'compareHidden'),
+          ? term(now ? 'compareBlockShownIn' : 'compareBlockHiddenIn', this.lookup?.languageName(culture) ?? culture)
+          : term(now ? 'compareBlockShown' : 'compareBlockHidden'),
       ),
     ];
   }
 
   /**
-   * The fields of a block to show: the ones that differ, or all that hold something when none does. A
-   * block that only moved has nothing else to tell it from the next one of its type. In the order of its type, and without the ones this person may not see.
+   * What a block is called: the way its data type says, as on the page, and otherwise by its type.
+   * @param block The block.
+   * @returns The template.
+   */
+  #name(block: UmbraDesktopBlockDifference) {
+    const settings = this.lookup?.editorOf(this.dataTypeKey)?.config.find((setting) => setting.alias === 'blocks')?.value;
+    const label = Array.isArray(settings)
+      ? (settings as Array<{ contentElementTypeKey?: string; label?: string }>).find((type) => type.contentElementTypeKey === block.typeKey)?.label
+      : undefined;
+    if (!label) return html`${this.localize.string(this.lookup?.typeOf(block.typeKey)?.name) || this.localize.term('umbraDesktop_compareBlock')}`;
+    const side = block.presence === 'added' ? 'after' : 'before';
+    const values = (fields: ReadonlyArray<UmbraDesktopFieldDifference>) =>
+      Object.fromEntries(
+        fields.filter((field) => field.culture === null || field.culture === this.variant?.culture).map((field) => [field.alias, field[side]]),
+      );
+    return html`<umb-ufm-render inline .markdown=${label} .value=${{ ...values(block.fields), $settings: values(block.settings) }}></umb-ufm-render>`;
+  }
+
+  /**
+   * The fields of a block to show: all that hold something, or only the ones that differ when that is what
+   * the pane shows. A block without any that differ is always whole, since it has nothing else to say. In
+   * the order of its type, and without the ones this person may not see.
    * @param block The block.
    * @returns The fields.
    */
   #fields(block: UmbraDesktopBlockDifference): BlockField[] {
-    const whole = [...block.fields, ...block.settings].every((field) => field.same);
+    const only = !!this.lookup?.onlyChanges && this.#isRewritten(block);
     const pick = (list: ReadonlyArray<UmbraDesktopFieldDifference>, typeKey: string | undefined, isSetting: boolean): BlockField[] => {
       const known = (typeKey && this.lookup?.typeOf(typeKey)?.fields) || [];
       return list
-        .filter((field) => (whole || block.presence !== 'both' ? !isEmptyValue(field.editorAlias, block.presence === 'added' ? field.after : field.before) : !field.same))
+        .filter((field) => !field.same || (!only && !isEmptyValue(field.editorAlias, field.before)))
         .map((field) => ({ field, at: known.findIndex((k) => k.alias === field.alias) }))
         .filter(({ at }) => at === -1 || (this.lookup?.mayView(known[at].key) ?? true))
         .sort((a, b) => (a.at === -1 ? known.length : a.at) - (b.at === -1 ? known.length : b.at))
@@ -98,87 +121,107 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   }
 
   /**
-   * One block.
+   * The line for a block that is not in this version.
+   * @param block The block.
+   * @returns The template.
+   */
+  #ghost(block: UmbraDesktopBlockDifference) {
+    const [before, after] = this.localize.term('umbraDesktop_compareBlockOnlyYours', NAME_PLACE).split(NAME_PLACE);
+    return html`<div class="block ghost"><div class="head"><span class="name">${before}${this.#name(block)}${after}</span></div></div>`;
+  }
+
+  /**
+   * One block of this version.
    * @param block The block.
    * @param startsOpen Whether it is open until somebody closes it.
    * @returns The template.
    */
   #block(block: UmbraDesktopBlockDifference, startsOpen: boolean) {
     const open = this._toggled.get(block.key) ?? startsOpen;
-    // A block that is only in one version has one value in each field, which is then simply shown.
-    const only = block.presence === 'added' ? 'after' : block.presence === 'removed' ? 'before' : undefined;
     const onToggle = (event: Event) => {
       const now = (event.target as HTMLDetailsElement).open;
       if (now !== open) this._toggled = new Map(this._toggled).set(block.key, now);
     };
-    const type = this.lookup?.typeOf(block.typeKey);
-    const head = html`<span class="name">${this.localize.string(type?.name) || this.localize.term('umbraDesktop_compareBlock')}</span>
-      <span class="marks">${this.#marks(block).map((mark) => html`<span class="mark">${mark}</span>`)}</span>`;
+    const remarks = this.#remarks(block);
+    const icon = this.lookup?.typeOf(block.typeKey)?.icon;
+    const head = html`${icon ? html`<umb-icon name=${icon} aria-hidden="true"></umb-icon>` : nothing}
+      <span class="name">${this.#name(block)}</span>
+      ${this.#isRewritten(block) ? html`<span class="spoken">${this.localize.term('umbraDesktop_compareDiffers')}</span>` : nothing}
+      ${remarks.length ? html`<span class="remark">${this.localize.list(remarks)}</span>` : nothing}`;
+    const kind = `block ${block.same ? '' : 'differs'}`;
     const fields = this.#fields(block);
-    if (!fields.length) return html`<div class="block"><div class="head">${head}</div></div>`;
-    return html`<details class="block" ?open=${open} @toggle=${onToggle}>
-      <summary class="head">${head}</summary>
+    if (!fields.length) return html`<div class=${kind}><div class="head">${head}</div></div>`;
+    return html`<details class=${kind} ?open=${open} @toggle=${onToggle}>
+      <summary class="head">${head}<span class="chevron" aria-hidden="true"></span></summary>
       ${open
         ? html`<div class="inner">
-        ${repeat(
-          fields,
-          ({ field, isSetting }) => `${isSetting}|${field.alias}|${field.culture}|${field.segment}`,
-          ({ field, label, isSetting, dataTypeKey }) => html`<div class="field">
-            <div class="label">
-              ${label}${isSetting ? html` <span class="mark">${this.localize.term('umbraDesktop_compareSettings')}</span>` : nothing}${field.culture
-                ? html` <span class="mark">${this.lookup?.languageName(field.culture) ?? field.culture}</span>`
-                : nothing}
-            </div>
-            <umbradesktop-compare-value
-              .editorAlias=${field.editorAlias}
-              .older=${field[only ?? 'before']}
-              .newer=${field[only ?? 'after']}
-              .same=${field.same || !!only}
-              .dataTypeKey=${dataTypeKey}
-              .variant=${field.culture ? { culture: field.culture, segment: field.segment } : this.variant}
-              .showNewer=${true}
-              .inBlock=${true}
-              .lookup=${this.lookup}></umbradesktop-compare-value>
-          </div>`,
-        )}
-      </div>`
+            ${repeat(
+              fields,
+              ({ field, isSetting }) => `${isSetting}|${field.alias}|${field.culture}|${field.segment}`,
+              (field) => this.#field(field, block),
+            )}
+          </div>`
         : nothing}
     </details>`;
   }
 
+  /**
+   * One field of a block.
+   * @param shown The field.
+   * @param block The block it is in.
+   * @returns The template.
+   */
+  #field({ field, label, isSetting, dataTypeKey }: BlockField, block: UmbraDesktopBlockDifference) {
+    // A block that is only in this version is new as a whole, so there is nothing to mark in it.
+    const same = field.same || block.presence !== 'both';
+    const about = [
+      ...(isSetting ? [this.localize.term('umbraDesktop_compareSettings')] : []),
+      ...(field.culture ? [this.lookup?.languageName(field.culture) ?? field.culture] : []),
+    ];
+    return html`<div class="field ${same ? '' : 'differs'}">
+      <div class="label">${label}${about.length ? html` <span class="about">${this.localize.list(about)}</span>` : nothing}</div>
+      <umbradesktop-compare-value
+        .editorAlias=${field.editorAlias}
+        .older=${field.before}
+        .newer=${same ? field.before : field.after}
+        .same=${same}
+        .dataTypeKey=${dataTypeKey}
+        .variant=${field.culture ? { culture: field.culture, segment: field.segment } : this.variant}
+        .inBlock=${true}
+        .lookup=${this.lookup}></umbradesktop-compare-value>
+    </div>`;
+  }
+
   override render() {
-    const shown = this.same ? this.blocks : this.blocks.filter((block) => !block.same);
-    const rewritten = shown.filter((block) => this.#isRewritten(block)).length;
-    const rest = this.blocks.length - shown.length;
-    return html`${repeat(
-      shown,
+    const rewritten = this.blocks.filter((block) => this.#isRewritten(block)).length;
+    return repeat(
+      this.blocks,
       (block) => block.key,
-      // What was added, removed or only moved says enough in its head, and can be opened to read it.
-      (block) => this.#block(block, this.#isRewritten(block) && rewritten <= OPEN_LIMIT),
-    )}
-    ${rest
-      ? html`<div class="note rest">
-          ${this.localize.term(rest === 1 ? 'umbraDesktop_compareBlocksSameOne' : 'umbraDesktop_compareBlocksSameMany', rest)}
-        </div>`
-      : nothing}`;
+      (block) => (block.presence === 'added' ? this.#ghost(block) : this.#block(block, this.#isRewritten(block) && rewritten <= OPEN_LIMIT)),
+    );
   }
 
   static override styles = [
     markedStyles,
     css`
       .block {
-        border: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
-        border-radius: 3px;
+        border: 1px solid var(--uui-color-border);
+        border-radius: var(--uui-border-radius);
+        background: var(--uui-color-surface);
+      }
+      .block + .block {
         margin-top: var(--uui-size-space-1);
       }
       .head {
         display: flex;
-        flex-wrap: wrap;
         align-items: center;
-        gap: var(--uui-size-space-1) var(--uui-size-space-2);
+        gap: var(--uui-size-space-2) var(--uui-size-space-3);
+        min-height: var(--uui-size-14);
+        box-sizing: border-box;
         padding: var(--uui-size-space-2) var(--uui-size-space-3);
-        background: var(--uui-color-surface-alt);
-        border-radius: 3px;
+      }
+      .differs > .head {
+        background: ${BLOCK_TINT};
       }
       summary.head {
         cursor: pointer;
@@ -187,44 +230,63 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
       summary.head::-webkit-details-marker {
         display: none;
       }
-      /* A drawn chevron rather than the browser's triangle, which a flex row drops. */
-      summary.head::before {
-        content: '';
+      /* Drawn rather than the browser's triangle, which a flex row drops. */
+      .chevron {
         flex: none;
-        width: 5px;
-        height: 5px;
+        width: 6px;
+        height: 6px;
         border: solid currentColor;
         border-width: 0 1.5px 1.5px 0;
         rotate: -45deg;
       }
-      details[open] > summary.head::before {
+      details[open] > summary > .chevron {
         rotate: 45deg;
       }
       summary.head:focus-visible {
         outline: 2px solid var(--uui-color-focus);
         outline-offset: -2px;
       }
+      umb-icon {
+        flex: none;
+        font-size: var(--uui-size-6);
+      }
       .name {
         flex: 1;
         min-width: 0;
         overflow-wrap: anywhere;
       }
-      .marks {
-        display: inline-flex;
-        flex-wrap: wrap;
-        gap: var(--uui-size-space-1);
+      .remark,
+      .about {
+        color: var(--uui-color-text-alt);
+        font-size: 13px;
+      }
+      .remark {
+        max-width: 50%;
+        text-align: right;
+      }
+      .about {
+        font-weight: 400;
+      }
+      .ghost {
+        border-style: dashed;
+        background: none;
+        color: var(--uui-color-text-alt);
       }
       .inner {
-        padding: var(--uui-size-space-2) var(--uui-size-space-3) var(--uui-size-space-3);
+        border-top: 1px solid var(--uui-color-divider);
+      }
+      .field {
+        padding: var(--uui-size-space-3);
       }
       .field + .field {
-        margin-top: var(--uui-size-space-3);
+        border-top: 1px solid var(--uui-color-divider);
+      }
+      .field.differs {
+        background: ${FIELD_TINT};
       }
       .label {
+        margin-bottom: var(--uui-size-space-1);
         font-weight: 700;
-      }
-      .rest {
-        margin-top: var(--uui-size-space-2);
       }
     `,
   ];

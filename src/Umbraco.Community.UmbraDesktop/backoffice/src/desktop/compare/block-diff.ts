@@ -174,8 +174,8 @@ function shownChanges(key: string, before: UmbraDesktopBlockValue, after: UmbraD
  * @param after The value in the editor.
  * @param diffFields Compares two sets of fields.
  * @param order For a rich text, the keys each text names, in order.
- * @returns Every block of either version, in the order of the editor's, a removed one after the block
- * it used to follow.
+ * @returns Every block of either version, in the order of the other version, which is the one the pane
+ * shows. One that is only in the editor comes after the block it follows there.
  */
 export function diffBlocks(
   before: unknown,
@@ -212,11 +212,11 @@ export function diffBlocks(
     };
   };
 
-  const found = is.map((block) => compare(wasByKey.get(block.key), block));
-  was.forEach((block, index) => {
-    if (isByKey.has(block.key)) return;
-    const follows = index > 0 ? found.findIndex((other) => other.key === was[index - 1].key) : -1;
-    found.splice(follows + 1, 0, compare(block, undefined));
+  const found = was.map((block) => compare(block, isByKey.get(block.key)));
+  is.forEach((block, index) => {
+    if (wasByKey.has(block.key)) return;
+    const follows = index > 0 ? found.findIndex((other) => other.key === is[index - 1].key) : -1;
+    found.splice(follows + 1, 0, compare(undefined, block));
   });
   return found;
 }

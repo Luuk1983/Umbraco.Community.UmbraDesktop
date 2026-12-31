@@ -8,74 +8,81 @@ import type { UmbraDesktopWindow } from '../types';
 import type { UmbraDesktopWindowManagerContext } from '../window-manager.context';
 import { UMBRADESKTOP_WINDOW_MANAGER_CONTEXT } from '../window-manager.context-token';
 import { restoreInto } from './apply';
-import { diffBlocksOf, toComparable } from './field-diff';
 import { UmbraDesktopCompareEditors } from './editors';
+import { diffBlocksOf, toComparable } from './field-diff';
 import { UmbraDesktopCompareTypes } from './labels';
 import type { UmbraDesktopCompareLookup } from './lookup';
 import { mayReadProperty } from './property-right';
 import type { UmbraDesktopCompareUser } from './property-right';
+import { UmbraDesktopPublishedController } from './published.controller';
 import { UmbraDesktopCompareRepository, UmbraDesktopVersionGone } from './repository';
-import type { UmbraDesktopVersionItem } from './repository';
-import { compareRows } from './rows';
-import type { UmbraDesktopCompareResult, UmbraDesktopCompareRow, UmbraDesktopCompareVariant } from './rows';
-import { LAST_SAVE_SOURCE_ID, lastSaveSource } from './sources/last-save';
-import { isPublished, PUBLISHED_SOURCE_ID, publishedSource } from './sources/published';
-import type { UmbraDesktopCompareSource } from './sources/source';
-import { versionSource } from './sources/version';
+import type { UmbraDesktopLivePage, UmbraDesktopVersionItem, UmbraDesktopVersionUser } from './repository';
+import { compareRows, isUnsaved } from './rows';
+import type { UmbraDesktopCompareRow, UmbraDesktopCompareVariant } from './rows';
+import { showInEditor } from './show-in-editor';
 import type { UmbraDesktopComparable, UmbraDesktopFieldDifference } from './types';
-import { beforeAfter, markedStyles, markedText } from './values/marked';
+import { FIELD_TINT, markedStyles, markedText } from './values/marked';
 import { diffText } from './text-diff';
 import './values/value.element.js';
 import { css, customElement, html, nothing, repeat, state } from '@umbraco-cms/backoffice/external/lit';
+import type { TemplateResult } from '@umbraco-cms/backoffice/external/lit';
 import { UMB_CURRENT_USER_CONTEXT } from '@umbraco-cms/backoffice/current-user';
 import { umbExtensionsRegistry } from '@umbraco-cms/backoffice/extension-registry';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { umbConfirmModal } from '@umbraco-cms/backoffice/modal';
+import '@umbraco-cms/backoffice/property';
+import '@umbraco-cms/backoffice/user';
 import { UmbValueSummaryCoordinatorContext } from '@umbraco-cms/backoffice/value-summary';
 
 /** How long after the last keystroke the comparison is redone, in ms. */
 const TYPING_PAUSE_MS = 300;
 
-/** The value of the option that asks for more versions, which is not one to compare with. */
-const MORE_OPTION = 'more';
+/** What stands for the published version where an older one has its key. */
+const PUBLISHED = 'published';
 
-/** The value of the option that only explains the list. */
-const HINT_OPTION = 'hint';
+/** Where the other version stands. `nothing` is a language that was never published. */
+type Status = 'loading' | 'ready' | 'gone' | 'failed' | 'nothing';
 
-/** Where the other version stands. */
-type Status = 'loading' | 'ready' | 'gone' | 'failed';
-
-/** What the pane says after restoring. */
-interface Restored {
-  /** The labels of the fields that were left alone. */
-  readOnly: string[];
-  /** The labels of the fields the editor refused. */
-  failed: string[];
+/** The line above the footer: what just happened, until it is closed or no longer true. */
+interface Notice {
+  /** What it is about. What was restored is no longer news once the page is saved. */
+  kind: 'restored' | 'published' | 'missing';
+  /** What it says, one sentence each. The first is the news. */
+  lines: string[];
 }
 
-/** One option of the list, as `uui-select` takes them. */
-interface Option {
-  name: string;
-  value: string;
-  group: string;
-  selected?: boolean;
-  disabled?: boolean;
+/** The fields of one group of the page. */
+interface Box {
+  /** The tab it is on. */
+  tab?: string;
+  /** Its name, or undefined for the fields that are in no group. */
+  headline?: string;
+  /** Its fields. */
+  rows: UmbraDesktopCompareRow[];
 }
 
 /**
- * The pane beside a document that shows what differs between what is in its editor and another version
- * of the same page (#246). Design: `docs/design/2026-12-29-compare-design.md`.
+ * What tells a row apart from the others.
+ * @param row The row.
+ * @returns Its key.
+ */
+const keyOf = (row: UmbraDesktopCompareRow) => `${row.kind}|${row.alias}|${row.culture}|${row.segment}`;
+
+/**
+ * The pane beside a document that shows another version of the same page, and marks what is not the same in
+ * the editor (#246). Design: `docs/design/2026-12-29-compare-design.md` §14.
+ *
+ * **It shows the other version and nothing of the editor's,** which is right beside it. The fields look the
+ * way they do there: Umbraco's own layout, its own editors, in the groups and the order of the page.
  *
  * **It holds nothing.** The page is read off the owner window's open workspace each time, the other
  * version is fetched again when the pane is mounted again, and restoring writes into the owner's editor.
  * So docking, popping out and closing lose nothing, which is what attached content has to promise.
  *
- * **It compares the whole page and draws one language,** since a pane that kept quiet about the others
- * would call a page unchanged that is not.
- *
- * **It follows two things.** What is typed, through the subject's `onChange`, a moment after it stops.
- * And what is saved, through the owner's `saves` counter, which is when the other version is fetched
- * again: a publish makes a new published version and a new older one.
+ * **It follows three things.** What is typed, through the subject's `onChange`, a moment after it stops.
+ * What is saved in the window, through the owner's `saves` counter. And every publish of the page, whoever
+ * does it, through the event this package's server code sends: the window hears nothing of one while it
+ * holds unsaved changes.
  */
 @customElement('umbradesktop-compare')
 export class UmbraDesktopCompareElement extends UmbLitElement {
@@ -101,9 +108,9 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   @state()
   private _editing: UmbraDesktopCompareVariant = { culture: null, segment: null };
 
-  /** Another language somebody chose to look at, or undefined to follow the editor. */
+  /** What is live, or undefined when nothing of the page is. */
   @state()
-  private _chosenVariant?: UmbraDesktopCompareVariant;
+  private _live?: UmbraDesktopLivePage;
 
   /** The older versions, as far as they were asked for. */
   @state()
@@ -113,28 +120,32 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   @state()
   private _moreFrom?: number;
 
-  /** What is compared with, once it is known what there is. */
+  /** What is on screen: the published version or one of the older ones. */
   @state()
-  private _source?: UmbraDesktopCompareSource;
+  private _chosen?: typeof PUBLISHED | UmbraDesktopVersionItem;
+
+  /** Whether the list of versions is open. */
+  @state()
+  private _choosing = false;
 
   @state()
   private _status: Status = 'loading';
 
-  /** What the two versions come down to. */
+  /** The page's name and its fields. */
   @state()
-  private _result?: UmbraDesktopCompareResult;
+  private _rows: UmbraDesktopCompareRow[] = [];
 
-  /** Whether the fields that are the same are shown too. */
+  /** Whether the fields that are the same are left out. */
   @state()
-  private _showSame = false;
+  private _onlyChanges = false;
 
   /** Whether this person may roll the page back. No until the page says yes. */
   @state()
   private _mayRollBack = false;
 
-  /** Set after restoring, until the version changes or the page is saved. */
+  /** What just happened. */
   @state()
-  private _restored?: Restored;
+  private _notice?: Notice;
 
   /** Whether restoring is under way. */
   @state()
@@ -156,14 +167,14 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   /** The other version, once it has arrived. */
   #other?: UmbraDesktopComparable;
 
-  /** The signed-in person, for the rights on fields inside blocks. */
-  #user?: UmbraDesktopCompareUser;
+  /** The signed-in person: who they are, and their rights on fields inside blocks. */
+  #user?: UmbraDesktopCompareUser & { unique?: string };
+
+  /** Who published what is live, as the list of versions says. */
+  #publishedBy?: UmbraDesktopVersionUser;
 
   /** The desktop's settings, for how this person wants dates written. */
   #settings?: UmbraDesktopSettingsContext;
-
-  /** The names of templates, by key. */
-  #templates = new Map<string, string | undefined>();
 
   /** The files that were asked after, by address. */
   #files = new Map<string, Promise<boolean>>();
@@ -211,8 +222,19 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
     this.consumeContext(UMBRADESKTOP_SETTINGS_CONTEXT, (settings) => {
       this.#settings = settings;
       this.observe(settings?.locale, () => (this._lookup = this.#newLookup()), '_umbraDesktopLocale');
+      this.observe(
+        settings?.compareOnlyChanges,
+        (only) => {
+          this._onlyChanges = !!only;
+          this._lookup = this.#newLookup();
+        },
+        '_umbraDesktopOnlyChanges',
+      );
     });
     this.observe(umbExtensionsRegistry.byType('valueSummary'), () => (this._lookup = this.#newLookup()), '_umbraDesktopSummaries');
+    new UmbraDesktopPublishedController(this, (unique) => {
+      if (unique === this.unique) void this.#onPublished();
+    });
   }
 
   override disconnectedCallback(): void {
@@ -234,11 +256,6 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
     return subjects?.find((subject) => subject.entityType === 'document' && subject.unique === this.unique);
   }
 
-  /** The language and segment on screen. */
-  get #variant(): UmbraDesktopCompareVariant {
-    return this._chosenVariant ?? this._editing;
-  }
-
   /**
    * A lookup over what is known now.
    * @returns A new object, so everything that was handed the last one is drawn again.
@@ -256,6 +273,7 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
       hasSummary: (alias) =>
         umbExtensionsRegistry.getByTypeAndFilter('valueSummary', (manifest) => manifest.forValueType === alias).length > 0,
       mayView: (key) => mayReadProperty(this.#user, key),
+      onlyChanges: this._onlyChanges,
       fileExists: (src) => {
         if (!this.#files.has(src)) this.#files.set(src, this.repository.fileExists(src));
         return this.#files.get(src)!;
@@ -282,16 +300,12 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
       this.#onSubjects();
       return;
     }
-    if (moved) {
-      this._chosenVariant = undefined;
-      void this.#start();
-    } else if (previewReloadNeeded(previous, owner)) {
-      this._restored = undefined;
-      void this.#start();
-    } else if (previous.dirty && !owner.dirty) {
-      // Saved or discarded, so there is nothing left to say about what was put in the editor.
-      this._restored = undefined;
-    }
+    const reload = previewReloadNeeded(previous, owner);
+    // Saved or discarded, so there is nothing left to say about what was put in the editor. Somebody else's
+    // publish is still news: with nothing unsaved, that is what made the window load its page again.
+    if (moved || ((reload || (previous.dirty && !owner.dirty)) && this._notice?.kind !== 'published')) this._notice = undefined;
+    if (moved) this._chosen = undefined;
+    if (moved || reload) void this.#start();
   }
 
   /** The owner has a page, or another copy of it: listen to it, and start over. */
@@ -327,22 +341,63 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
     this.#timer = setTimeout(() => void this.#compare(), this.typingPause);
   }
 
+  /**
+   * The page was published or taken offline, here or by somebody else: get what is live now, and say what
+   * happened unless this person did it.
+   */
+  async #onPublished(): Promise<void> {
+    const { culture } = this._editing;
+    const before = this._live?.since.get(culture);
+    const shown = this._chosen;
+    if (!(await this.#start())) return;
+    const live = this._live?.since.has(culture);
+    const by = this.#publishedBy;
+    if (!live) {
+      if (before !== undefined) this._notice = { kind: 'published', lines: [this.localize.term('umbraDesktop_compareTakenOffline')] };
+      return;
+    }
+    if (by && by.key === this.#user?.unique) return;
+    this._notice = {
+      kind: 'published',
+      lines: [
+        by ? this.localize.term('umbraDesktop_comparePublishedBy', by.name) : this.localize.term('umbraDesktop_compareJustPublished'),
+        ...(shown === PUBLISHED ? [this.localize.term('umbraDesktop_compareNowShown')] : []),
+      ],
+    };
+  }
+
   // ---- Choosing and loading -----------------------------------------------------------------------
 
-  /** Read the list for the language on screen, keep what was chosen when it is still there, and load it. */
-  async #start(): Promise<void> {
-    const subject = this.#subject();
-    if (!subject || !this.unique) return;
+  /**
+   * Read what there is for the language being edited, keep what is on screen when it is still there, and
+   * load it.
+   * @returns Whether it got to the end, and was not overtaken by a later one.
+   */
+  async #start(): Promise<boolean> {
+    if (!this.#subject() || !this.unique) return false;
     const run = ++this.#listRun;
-    const { culture } = this.#variant;
-    const names = this.#languageNames();
-    const [list] = await Promise.all([this.repository.versions(this.unique, culture), names]);
-    if (run !== this.#listRun) return;
+    const { culture } = this._editing;
+    let live: UmbraDesktopLivePage | undefined;
+    let list: Awaited<ReturnType<UmbraDesktopCompareRepository['versions']>>;
+    try {
+      [live, list] = await Promise.all([this.repository.published(this.unique), this.repository.versions(this.unique, culture), this.#languageNames()]);
+    } catch (error) {
+      if (run === this.#listRun) this.#fail(error);
+      return false;
+    }
+    if (run !== this.#listRun) return false;
+    this._live = live;
+    this.#publishedBy = list.publishedBy;
     this._versions = list.items;
     this._moreFrom = list.more ? list.next : undefined;
-    const sources = this.#sources();
-    const kept = sources.find((source) => source.id === this._source?.id);
-    await this.#choose(kept ?? sources[0]);
+    const isLive = !!live?.since.has(culture);
+    // An older version stays even when it is not in this first part of the list: somebody asked for more.
+    const kept = this._chosen === PUBLISHED ? (isLive ? PUBLISHED : undefined) : this._chosen;
+    const chosen = kept ?? (isLive ? PUBLISHED : list.items[0]);
+    if (chosen) return this.#choose(chosen);
+    this._chosen = undefined;
+    this._status = 'nothing';
+    return true;
   }
 
   /** Get the names of the page's languages, once. */
@@ -355,83 +410,83 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   }
 
   /**
-   * Everything the page can be compared with, in the order of the list. The first is what it opens on:
-   * the published version, or the last saved one when this language was never published.
-   * @returns The sources.
-   */
-  #sources(): UmbraDesktopCompareSource[] {
-    const term = (key: string, ...args: string[]) => this.localize.term(`umbraDesktop_${key}`, ...args);
-    const live = isPublished(this.#subject()?.getPersistedData(), this.#variant.culture);
-    return [
-      ...(live ? [publishedSource(this.repository, this.unique!, term('comparePublished'), term('compareFromPublished'))] : []),
-      lastSaveSource(() => this.#subject(), term('compareLastSave'), term('compareFromLastSave')),
-      ...this._versions.map((version) => {
-        const when = this.#when(version.date);
-        return versionSource(this.repository, version.id, [when, version.user].filter(Boolean).join(', '), term('compareFromVersion', when));
-      }),
-    ];
-  }
-
-  /**
-   * When a version was made, with the year only when it is not this one.
-   * @param date The date.
+   * When something was, with the year only when it is not this one, and today by that name.
+   * @param stored The date.
    * @returns The words.
    */
-  #when(date: string): string {
-    const sameYear = new Date(date).getFullYear() === new Date().getFullYear();
-    return this._lookup.formatDate(new Date(date), {
-      day: 'numeric',
-      month: 'long',
-      hour: 'numeric',
-      minute: '2-digit',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    });
+  #when(stored: string): string {
+    const date = new Date(stored);
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) {
+      const today = new Intl.RelativeTimeFormat(this.localize.lang(), { numeric: 'auto' }).format(0, 'day');
+      return `${today}, ${this._lookup.formatDate(date, { hour: 'numeric', minute: '2-digit' })}`;
+    }
+    const year = date.getFullYear() === now.getFullYear() ? {} : ({ year: 'numeric' } as const);
+    return this._lookup.formatDate(date, { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', ...year });
   }
 
   /**
-   * Compare with something else.
-   * @param source What to compare with.
+   * The same where it starts a line, since today is written without a capital inside a sentence.
+   * @param stored The date.
+   * @returns The words.
    */
-  async #choose(source: UmbraDesktopCompareSource): Promise<void> {
+  #startsWithWhen(stored: string): string {
+    const when = this.#when(stored);
+    return when.charAt(0).toLocaleUpperCase() + when.slice(1);
+  }
+
+  /**
+   * Show a version.
+   * @param chosen The published one, or an older one.
+   * @returns Whether it got to the end, and was not overtaken by a later one.
+   */
+  async #choose(chosen: NonNullable<typeof this._chosen>): Promise<boolean> {
     const run = ++this.#run;
-    // The rows stay on screen while the same version is fetched again, so a save does not blink.
-    if (source.id !== this._source?.id) {
+    const idOf = (version: typeof this._chosen) => (typeof version === 'object' ? version.id : version);
+    // The fields stay on screen while the same version is fetched again, so a save does not blink.
+    if (idOf(chosen) !== idOf(this._chosen) || this._status !== 'ready') {
       this._status = 'loading';
       this.#other = undefined;
     }
-    this._source = source;
+    this._chosen = chosen;
     try {
-      const other = await source.load();
-      if (run !== this.#run) return;
+      const other = chosen === PUBLISHED ? this._live?.page : await this.repository.version(chosen.id);
+      if (run !== this.#run) return false;
       this.#other = other;
       await this.#compare();
+      return run === this.#run;
     } catch (error) {
-      if (run !== this.#run) return;
-      this.#other = undefined;
-      this._result = undefined;
-      const gone = error instanceof UmbraDesktopVersionGone;
-      if (!gone) console.error('[UmbraDesktop] Compare could not load a version', error);
-      this._status = gone ? 'gone' : 'failed';
-      if (gone) await this.#rereadList();
+      if (run === this.#run) this.#fail(error);
+      return false;
     }
   }
 
-  /** Read the list again after a version in it turned out to be gone. What was chosen stays named. */
-  async #rereadList(): Promise<void> {
-    const run = ++this.#listRun;
-    const list = await this.repository.versions(this.unique!, this.#variant.culture);
-    if (run !== this.#listRun) return;
-    this._versions = list.items;
-    this._moreFrom = list.more ? list.next : undefined;
+  /**
+   * Say that a version is gone or could not be loaded. The one that is gone stays named in the header until
+   * another is chosen, and the list is read again without it.
+   * @param error What went wrong.
+   */
+  #fail(error: unknown): void {
+    this.#other = undefined;
+    this._rows = [];
+    if (error instanceof UmbraDesktopVersionGone) {
+      this._status = 'gone';
+      void this.#readVersions(0);
+      return;
+    }
+    console.error('[UmbraDesktop] Compare could not load a version', error);
+    this._status = 'failed';
   }
 
-  /** Get the next part of the list. */
-  async #loadMore(): Promise<void> {
-    if (this._moreFrom === undefined) return;
+  /**
+   * Read a part of the list of versions.
+   * @param from Where to start: 0 replaces what is there, anything else adds to it.
+   */
+  async #readVersions(from: number): Promise<void> {
     const run = ++this.#listRun;
-    const list = await this.repository.versions(this.unique!, this.#variant.culture, this._moreFrom);
+    const list = await this.repository.versions(this.unique!, this._editing.culture, from);
     if (run !== this.#listRun) return;
-    this._versions = [...this._versions, ...list.items];
+    this._versions = from ? [...this._versions, ...list.items] : list.items;
     this._moreFrom = list.more ? list.next : undefined;
   }
 
@@ -441,19 +496,18 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   async #compare(): Promise<void> {
     clearTimeout(this.#timer);
     const subject = this.#subject();
-    if (!subject || !this._source) return;
-    // Always read afresh for the last save: it is in memory, and a discard changes nothing else.
-    const other = this._source.kind === 'last-save' ? await this._source.load() : this.#other;
+    const other = this.#other;
+    if (!subject || !other) return;
     const typeKey = this.#typeKey(subject);
-    if (!other) return;
     const typeLoaded = await this.types.load([typeKey]);
     const fields = this.types.get(typeKey)?.fields ?? [];
-    // Before the first rows are drawn, so a value is not put in words first and then in its editor.
+    // Before the first fields are drawn, so a value is not put in words first and then in its editor.
     const editorsLoaded = await this.editors.load(fields.map((field) => field.dataTypeKey ?? ''));
+    if (other !== this.#other) return;
     if (typeLoaded || editorsLoaded) this._lookup = this.#newLookup();
     const { editor } = subject;
-    const editing = this.#variant;
-    const result = compareRows(
+    const editing = this._editing;
+    this._rows = compareRows(
       other,
       toComparable(subject.getData()),
       fields,
@@ -462,9 +516,8 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
         editor?.mayView(field.key, { culture: field.variesByCulture ? editing.culture : null, segment: field.variesBySegment ? editing.segment : null }, editing) ??
         true,
     );
-    this._result = result;
     this._status = 'ready';
-    await this.#nameTheRest(result.rows);
+    await this.#nameTheBlocks(this._rows);
   }
 
   /**
@@ -477,11 +530,11 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   }
 
   /**
-   * Get the names the rows need and do not have yet: of the blocks in them, and of the template. The
-   * rows are on screen already, and are drawn again with the names when they arrive.
-   * @param rows The rows.
+   * Get the types of the blocks in the fields, for their names, their icons and their editors. The fields
+   * are on screen already, and are drawn again when these arrive.
+   * @param rows The fields.
    */
-  async #nameTheRest(rows: ReadonlyArray<UmbraDesktopCompareRow>): Promise<void> {
+  async #nameTheBlocks(rows: ReadonlyArray<UmbraDesktopCompareRow>): Promise<void> {
     const types = new Set<string>();
     const collect = (fields: ReadonlyArray<UmbraDesktopFieldDifference>) => {
       for (const field of fields) {
@@ -494,83 +547,195 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
       }
     };
     collect(rows);
-    const template = rows.find((row) => row.kind === 'template');
-    const templates = [template?.before, template?.after].filter((key): key is string => typeof key === 'string' && !this.#templates.has(key));
-    const names = Promise.all(templates.map(async (key) => this.#templates.set(key, await this.repository.templateName(key))));
-    const [typesLoaded] = await Promise.all([this.types.load(types), names]);
+    const typesLoaded = await this.types.load(types);
     const inBlocks = [...types].flatMap((key) => this.types.get(key)?.fields ?? []);
     const editorsLoaded = await this.editors.load(inBlocks.map((field) => field.dataTypeKey ?? ''));
-    if (typesLoaded || editorsLoaded || templates.length) this._lookup = this.#newLookup();
+    if (typesLoaded || editorsLoaded) this._lookup = this.#newLookup();
   }
 
   // ---- What somebody does in the pane -------------------------------------------------------------
 
-  /** Another version was chosen from the list. */
-  #onSelect = async (event: Event) => {
-    const { value } = event.target as HTMLSelectElement;
-    if (value === MORE_OPTION) {
-      await this.#loadMore();
-      return;
-    }
-    const source = this.#sources().find((candidate) => candidate.id === value);
-    if (!source) return;
-    this._restored = undefined;
-    await this.#choose(source);
+  /**
+   * Another version was chosen from the list.
+   * @param chosen The version.
+   */
+  #onChoose(chosen: NonNullable<typeof this._chosen>): void {
+    this.#list?.hidePopover();
+    this._notice = undefined;
+    void this.#choose(chosen);
+  }
+
+  /** The list of versions, once it is drawn. */
+  get #list(): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>('#versions');
+  }
+
+  /**
+   * The list opened or closed. Open, it is as wide as the button it belongs to, and starts at the version on
+   * screen.
+   * @param event The browser's own.
+   */
+  #onListToggle = (event: ToggleEvent) => {
+    this._choosing = event.newState === 'open';
+    if (!this._choosing) return;
+    const button = this.renderRoot.querySelector<HTMLElement>('.pick');
+    this.#list?.style.setProperty('--list-width', `${button?.offsetWidth ?? 0}px`);
+    this.#list?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
   };
 
   /**
-   * Show another language, or go back to the one being edited.
-   * @param variant The language and segment, or undefined to go back.
+   * Walk through the list with the arrow keys, as through any list of this kind.
+   * @param event The key.
    */
-  #showVariant(variant: UmbraDesktopCompareVariant | undefined): void {
-    this._chosenVariant = variant;
-    this._restored = undefined;
-    void this.#start();
-  }
-
-  /** Try a version again that could not be loaded. */
-  #retry = () => {
-    if (this._source) void this.#choose(this._source);
+  #onListKey = (event: KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const options = [...(this.#list?.querySelectorAll<HTMLElement>('button') ?? [])];
+    const at = options.indexOf((this.renderRoot as ShadowRoot).activeElement as HTMLElement);
+    options[Math.min(Math.max(at + step, 0), options.length - 1)]?.focus();
   };
 
-  /** Put the version on screen in the editor, having asked when that replaces something unsaved. */
-  #onRestore = async () => {
+  /**
+   * Only the changes, or the whole version. Kept for this person, so the next comparison opens the same way.
+   * @param event From the switch.
+   */
+  #onOnlyChanges = (event: Event) => {
+    const only = (event.target as HTMLInputElement).checked;
+    this._onlyChanges = only;
+    this._lookup = this.#newLookup();
+    this.#settings?.setCompareOnlyChanges(only);
+  };
+
+  /**
+   * Bring a field on screen in the editor.
+   * @param row The field.
+   */
+  async #onShow(row: UmbraDesktopCompareRow): Promise<void> {
+    const host = this.#subject()?.editor?.host as Element | undefined;
+    if (!host) return;
+    // The pane can be a window of its own, on top of the page it is about.
+    this.#manager?.focus(this.ownerId!);
+    const found = await showInEditor(host, { alias: row.kind === 'name' ? undefined : row.alias, tab: row.tab });
+    if (!found) this._notice = { kind: 'missing', lines: [this.localize.term('umbraDesktop_compareShowFailed', this.#label(row))] };
+  }
+
+  /**
+   * Whether this person may put this version of a field in the editor.
+   * @param row The field.
+   * @returns True when they may, and there is something to put there.
+   */
+  #mayRestore(row: UmbraDesktopCompareRow): boolean {
     const editor = this.#subject()?.editor;
-    if (!editor || !this._result || this._restoring) return;
-    if (this.#owner?.dirty) {
-      try {
-        await umbConfirmModal(this, {
-          headline: this.localize.term('umbraDesktop_compareRestoreHeadline'),
-          content: html`${this.localize.term('umbraDesktop_compareRestoreQuestion')}`,
-          confirmLabel: this.localize.term('umbraDesktop_compareRestoreConfirm'),
-          color: 'danger',
-        });
-      } catch {
-        return; // cancelled
-      }
+    if (row.same || !editor || !this._mayRollBack || editor.isReadOnly(this._editing)) return false;
+    // A language that did not exist yet has no older name, and a page cannot be without one.
+    if (row.kind === 'name') return !!row.before;
+    return !!row.propertyKey && editor.mayEdit(row.propertyKey, { culture: row.culture, segment: row.segment }, this._editing);
+  }
+
+  /**
+   * The fields that were changed and not saved.
+   * @param rows The fields to look at.
+   * @returns Those of them.
+   */
+  #unsaved(rows: ReadonlyArray<UmbraDesktopCompareRow>): UmbraDesktopCompareRow[] {
+    const subject = this.#subject();
+    const saved = toComparable(subject?.getPersistedData());
+    const now = toComparable(subject?.getData());
+    return rows.filter((row) => isUnsaved(row, saved, now));
+  }
+
+  /**
+   * Put one field of this version in the editor. Asks first when what is there was never saved: that value
+   * is nowhere else.
+   * @param row The field.
+   */
+  async #onRestore(row: UmbraDesktopCompareRow): Promise<void> {
+    if (this.#unsaved([row]).length) {
+      const content = html`${this.localize.term('umbraDesktop_compareReplaceQuestion', this.#label(row))}`;
+      const headline = this.localize.term('umbraDesktop_compareReplaceHeadline');
+      if (!(await this.#ask(headline, content, this.localize.term('umbraDesktop_compareReplaceConfirm'), true))) return;
     }
+    await this.#restore([keyOf(row)]);
+  }
+
+  /** Put every field that differs in the editor. Always asks, and says what that does. */
+  #onRestoreAll = async () => {
+    // What was typed until now counts too.
+    await this.#compare();
+    const differing = this._rows.filter((row) => !row.same);
+    const rows = differing.filter((row) => this.#mayRestore(row));
+    if (!rows.length) return;
+    const unsaved = this.#unsaved(rows);
+    const line = (key: string, list: ReadonlyArray<UmbraDesktopCompareRow>) =>
+      list.length ? html`<p>${this.localize.term(`umbraDesktop_${key}`, this.localize.list(list.map((row) => this.#label(row))))}</p>` : nothing;
+    const content = html`${line('compareRestoreAllQuestion', rows)} ${line('compareRestoreAllUnsaved', unsaved)}
+    ${line(
+      'compareRestoreAllShared',
+      rows.filter((row) => row.shared),
+    )}
+    ${line(
+      'compareRestoreAllReadOnly',
+      differing.filter((row) => row.propertyKey && !rows.includes(row)),
+    )}`;
+    const headline = this.localize.term(rows.length === 1 ? 'umbraDesktop_compareRestoreAllOne' : 'umbraDesktop_compareRestoreAllMany', rows.length);
+    if (!(await this.#ask(headline, content, this.localize.term('umbraDesktop_compareRestore'), unsaved.length > 0))) return;
+    await this.#restore(rows.map(keyOf));
+  };
+
+  /**
+   * Ask before something is replaced.
+   * @param headline The question.
+   * @param content What it does. A template, since the names of fields in it are not markup.
+   * @param confirmLabel What yes is called.
+   * @param loses Whether something is lost by it.
+   * @returns The answer.
+   */
+  async #ask(headline: string, content: TemplateResult, confirmLabel: string, loses: boolean): Promise<boolean> {
+    try {
+      await umbConfirmModal(this, { headline, content, confirmLabel, color: loses ? 'danger' : 'positive' });
+      return true;
+    } catch {
+      return false; // cancelled
+    }
+  }
+
+  /**
+   * Put fields of this version in the editor, and say so.
+   * @param keys Which ones.
+   */
+  async #restore(keys: ReadonlyArray<string>): Promise<void> {
+    if (this._restoring) return;
     this._restoring = true;
     try {
-      // Whatever was typed until now is compared too, so the last word before the click is replaced as well.
       await this.#compare();
-      const outcome = await restoreInto(editor, this._result.rows, this.#variant);
+      const editor = this.#subject()?.editor;
+      const rows = this._rows.filter((row) => keys.includes(keyOf(row)) && this.#mayRestore(row));
+      if (!editor || !rows.length) return;
+      const outcome = await restoreInto(editor, rows, this._editing);
       await this.#compare();
-      const labels = (rows: ReadonlyArray<UmbraDesktopCompareRow>) => rows.map((row) => this.#label(row));
-      this._restored = { readOnly: labels(outcome.readOnly), failed: labels(outcome.failed) };
+      const failed = [...outcome.failed, ...outcome.readOnly];
+      const done = rows.filter((row) => !failed.includes(row));
+      const term = (key: string, ...args: Array<string | number>) => this.localize.term(`umbraDesktop_${key}`, ...args);
+      this._notice = {
+        kind: 'restored',
+        lines: [
+          ...(done.length
+            ? [done.length === 1 ? term('compareRestoredOne', this.#label(done[0])) : term('compareRestoredMany', done.length), term('compareSaveToKeep')]
+            : []),
+          ...(failed.length ? [term('compareRestoreFailed', this.localize.list(failed.map((row) => this.#label(row))))] : []),
+        ],
+      };
     } finally {
       this._restoring = false;
     }
-  };
+  }
 
   // ---- Drawing ------------------------------------------------------------------------------------
 
-  /**
-   * The name of a language and segment.
-   * @param variant The language and segment.
-   * @returns The words.
-   */
-  #variantName(variant: UmbraDesktopCompareVariant): string {
-    return [variant.culture && this._lookup.languageName(variant.culture), variant.segment].filter(Boolean).join(', ') || this.localize.term('general_default');
+  /** The language being edited, by name, or undefined on a page without languages. */
+  get #language(): string | undefined {
+    return this._editing.culture ? this._lookup.languageName(this._editing.culture) : undefined;
   }
 
   /**
@@ -579,170 +744,274 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
    * @returns The words.
    */
   #label(row: UmbraDesktopCompareRow): string {
-    if (row.kind === 'name') return this.localize.term('general_name');
-    if (row.kind === 'template') return this.localize.term('template_template');
-    return this.localize.string(row.label);
+    return row.kind === 'name' ? this.localize.term('general_name') : this.localize.string(row.label);
   }
 
-  /** The list of what there is to compare with. */
-  #renderPicker() {
+  /**
+   * One version in the list.
+   * @param version The published one, or an older one.
+   * @returns The template.
+   */
+  #renderOption(version: NonNullable<typeof this._chosen>) {
+    const published = version === PUBLISHED;
+    const id = published ? PUBLISHED : version.id;
+    const current = published ? this._chosen === PUBLISHED : typeof this._chosen === 'object' && this._chosen.id === id;
+    const [name, about] = published ? this.#published() : [this.#startsWithWhen(version.date), version.user?.name];
+    return html`<button type="button" class="option" data-version=${id} aria-current=${current ? 'true' : 'false'} @click=${() => this.#onChoose(version)}>
+      ${published
+        ? html`<span class="round"><umb-icon name="icon-globe"></umb-icon></span>`
+        : version.user
+          ? html`<umb-user-avatar .name=${version.user.name} .imgUrls=${[...version.user.avatars]} aria-hidden="true"></umb-user-avatar>`
+          : html`<span class="round"><umb-icon name="icon-user"></umb-icon></span>`}
+      <span class="names"><b>${name}</b>${about ? html`<small>${about}</small>` : nothing}</span>
+      ${current ? html`<umb-icon name="icon-check"></umb-icon>` : nothing}
+    </button>`;
+  }
+
+  /**
+   * What the published version is called.
+   * @returns Its name, and since when it is live.
+   */
+  #published(): [string, string | undefined] {
+    const since = this._live?.since.get(this._editing.culture);
+    return [this.localize.term('umbraDesktop_comparePublished'), since && this.localize.term('umbraDesktop_compareLiveSince', this.#when(since))];
+  }
+
+  /**
+   * The header: which version this is, as one large button that opens the list of them. As high as the
+   * header of the editor beside it.
+   * @returns The header, empty while there is nothing to choose.
+   */
+  #renderHeader() {
+    const chosen = this._chosen;
+    if (!chosen) return html`<header></header>`;
+    const [name, about] =
+      chosen === PUBLISHED
+        ? this.#published()
+        : [this.localize.term('umbraDesktop_compareOlderVersion'), [this.#startsWithWhen(chosen.date), chosen.user?.name].filter(Boolean).join(', ')];
+    const label = this.localize.term('umbraDesktop_compareChoose');
+    const isLive = !!this._live?.since.has(this._editing.culture);
+    return html`<header>
+      <button type="button" class="pick" popovertarget="versions" aria-haspopup="true" aria-expanded=${this._choosing ? 'true' : 'false'}>
+        <span class="round chosen"><umb-icon name=${chosen === PUBLISHED ? 'icon-globe' : 'icon-history'}></umb-icon></span>
+        <span class="names"><span class="spoken">${label}: </span><b>${name}</b>${about ? html`<small>${about}</small>` : nothing}</span>
+        <umb-icon name=${this._choosing ? 'icon-navigation-up' : 'icon-navigation-down'}></umb-icon>
+      </button>
+      <uui-popover-container id="versions" placement="bottom-start" margin="4" @toggle=${this.#onListToggle} @keydown=${this.#onListKey}>
+        <div class="list" role="group" aria-label=${label}>
+          ${isLive ? this.#renderOption(PUBLISHED) : nothing}
+          ${this._versions.length
+            ? html`<div class="group ${isLive ? 'after' : ''}">
+                  <umb-icon name="icon-history"></umb-icon>
+                  <b>${this.localize.term('umbraDesktop_compareHistory')}</b>
+                  <small>${this.localize.term('umbraDesktop_compareHistoryHint')}</small>
+                </div>
+                ${repeat(
+                  this._versions,
+                  (version) => version.id,
+                  (version) => this.#renderOption(version),
+                )}`
+            : nothing}
+          ${this._moreFrom === undefined
+            ? nothing
+            : html`<button type="button" class="more" @click=${() => this.#readVersions(this._moreFrom!)}>
+                ${this.localize.term('umbraDesktop_compareMore')}
+              </button>`}
+        </div>
+      </uui-popover-container>
+    </header>`;
+  }
+
+  /**
+   * One field: its name and description beside its value or above it, which Umbraco's own layout decides by
+   * the room there is, and under the value what can be done with it.
+   * @param row The field.
+   * @returns The template.
+   */
+  #renderRow(row: UmbraDesktopCompareRow) {
+    const term = (key: string, ...args: string[]) => this.localize.term(key, ...args);
+    const label = this.#label(row);
+    return html`<umb-property-layout
+      class="row ${row.same ? '' : 'differs'}"
+      .alias=${row.alias}
+      .label=${row.kind === 'name' ? '#general_name' : row.label}
+      .description=${row.description}>
+      <div slot="description">
+        ${row.shared ? html`<div class="shared">${term('content_sharedAcrossCultures')}</div>` : nothing}
+        ${row.same ? nothing : html`<span class="spoken">${term('umbraDesktop_compareDiffers')}</span>`}
+      </div>
+      <div slot="editor">
+        ${row.kind === 'name'
+          ? html`<div class="name">${markedText(diffText(String(row.before), String(row.after)), term) || nothing}</div>`
+          : html`<umbradesktop-compare-value
+              .editorAlias=${row.editorAlias}
+              .older=${row.before}
+              .newer=${row.after}
+              .same=${row.same}
+              .dataTypeKey=${row.dataTypeKey}
+              .variant=${this._editing}
+              .lookup=${this._lookup}></umbradesktop-compare-value>`}
+        ${row.kind === 'field' && !row.propertyKey
+          ? nothing
+          : html`<div class="actions">
+              ${this.#mayRestore(row)
+                ? html`<button
+                    type="button"
+                    class="link restore"
+                    aria-label=${term('umbraDesktop_compareRestoreField', label)}
+                    ?disabled=${this._restoring}
+                    @click=${() => this.#onRestore(row)}>
+                    <umb-icon name="icon-undo"></umb-icon>${term('umbraDesktop_compareRestore')}
+                  </button>`
+                : nothing}
+              <button type="button" class="link show" aria-label=${term('umbraDesktop_compareShowField', label)} @click=${() => this.#onShow(row)}>
+                <umb-icon name="icon-target"></umb-icon>${term('umbraDesktop_compareShow')}
+              </button>
+            </div>`}
+      </div>
+    </umb-property-layout>`;
+  }
+
+  /**
+   * The fields in the boxes they are in on the page. The name comes first, on its own, and what has left the
+   * page comes last.
+   * @param rows The fields to show, in the order of the page.
+   * @returns The boxes.
+   */
+  #boxes(rows: ReadonlyArray<UmbraDesktopCompareRow>): Box[] {
+    const boxes: Box[] = [];
+    let last: string | undefined;
+    for (const row of rows) {
+      const gone = row.kind === 'field' && !row.propertyKey;
+      const place = gone ? 'gone' : JSON.stringify([row.kind, row.tab, row.group]);
+      if (place !== last) boxes.push({ tab: row.tab, headline: gone ? this.localize.term('umbraDesktop_compareFieldsGone') : row.group, rows: [] });
+      boxes[boxes.length - 1].rows.push(row);
+      last = place;
+    }
+    return boxes;
+  }
+
+  /**
+   * The words for a page on which nothing differs. They name the language, so they never say anything about
+   * another one.
+   * @returns The headline and the line under it.
+   */
+  #noDifferences(): [string, string] {
     const term = (key: string, ...args: string[]) => this.localize.term(`umbraDesktop_${key}`, ...args);
-    const current = term('compareCurrent');
-    const older = term('compareOlder');
-    const sources = this.#sources();
-    // A version that turned out to be gone stays named until another is chosen, or the list would jump
-    // to its first line while the pane talks about something else.
-    if (this._source && !sources.some((source) => source.id === this._source!.id)) sources.push(this._source);
-    const options: Option[] = [
-      ...sources.map((source) => ({
-        name: source.label,
-        value: source.id,
-        group: source.id === PUBLISHED_SOURCE_ID || source.id === LAST_SAVE_SOURCE_ID ? current : older,
-        selected: source.id === this._source?.id,
-      })),
-      ...(this._moreFrom === undefined ? [] : [{ name: term('compareMore'), value: MORE_OPTION, group: older }]),
-      { name: term('compareOlderHint'), value: HINT_OPTION, group: older, disabled: true },
+    return [
+      this.#language ? term('compareNoneIn', this.#language) : term('compareNone'),
+      term(this._chosen === PUBLISHED ? 'compareNonePublished' : 'compareNoneVersion'),
     ];
-    return html`<div class="picker">
-      <div class="label" id="with">${term('compareWith')}</div>
-      <uui-select label=${term('compareWith')} .options=${options} @change=${this.#onSelect}></uui-select>
-      ${this._source ? html`<p class="hint">${this._source.from}</p>` : nothing}
-      ${this._chosenVariant
-        ? html`<p class="hint">
-            ${term('compareShowing', this.#variantName(this._chosenVariant))}
-            <button type="button" class="link back" @click=${() => this.#showVariant(undefined)}>
-              ${term('compareBack', this.#variantName(this._editing))}
-            </button>
-          </p>`
-        : nothing}
+  }
+
+  /**
+   * One message in place of the fields.
+   * @param icon Its icon.
+   * @param headline What it says.
+   * @param line What that means, when there is more to say.
+   * @param more A class, or something to press.
+   * @returns The template.
+   */
+  #renderFull(icon: string, headline: string, line?: string, more: { good?: boolean; action?: TemplateResult } = {}) {
+    return html`<div class="full ${more.good ? 'good' : ''}">
+      <span class="sign"><umb-icon name=${icon}></umb-icon></span>
+      <h3>${headline}</h3>
+      ${line ? html`<p>${line}</p>` : nothing}${more.action ?? nothing}
     </div>`;
   }
 
-  /**
-   * The two values of a row.
-   * @param row The row.
-   * @returns The template.
-   */
-  #renderValue(row: UmbraDesktopCompareRow) {
-    const term = (key: string) => this.localize.term(key);
-    if (row.kind === 'name') {
-      const [before, after] = [String(row.before), String(row.after)];
-      return row.same && !before ? html`<span class="empty">${term('umbraDesktop_compareEmpty')}</span>` : markedText(diffText(before, after), term);
+  /** What is between the header and the footer. */
+  #renderBody() {
+    const term = (key: string, ...args: string[]) => this.localize.term(`umbraDesktop_${key}`, ...args);
+    switch (this._status) {
+      case 'loading':
+        return html`<div class="full"><uui-loader></uui-loader></div>`;
+      case 'gone':
+        return this.#renderFull('icon-history', term('compareGone'), term('compareGoneHint'));
+      case 'failed':
+        return this.#renderFull('icon-alert', term('compareFailed'), undefined, {
+          action: html`<uui-button look="secondary" label=${term('compareTryAgain')} @click=${() => this.#start()}></uui-button>`,
+        });
+      case 'nothing':
+        return this.#renderFull(
+          'icon-globe',
+          term('compareNothing'),
+          this.#language ? term('compareNothingYetIn', this.#language) : term('compareNothingYet'),
+        );
+      default:
+        break;
     }
-    if (row.kind === 'template') {
-      const name = (key: unknown) => (typeof key === 'string' ? (this.#templates.get(key) ?? term('umbraDesktop_compareUnknown')) : '');
-      if (row.same) return name(row.before) || html`<span class="empty">${term('umbraDesktop_compareEmpty')}</span>`;
-      return beforeAfter(name(row.before), name(row.after), term);
+    const differing = this._rows.filter((row) => !row.same);
+    if (!differing.length && this._onlyChanges) {
+      const [headline, line] = this.#noDifferences();
+      return this.#renderFull('icon-check', headline, line, { good: true });
     }
-    return html`<umbradesktop-compare-value
-      .editorAlias=${row.editorAlias}
-      .older=${row.before}
-      .newer=${row.after}
-      .same=${row.same}
-      .dataTypeKey=${row.dataTypeKey}
-      .variant=${this.#variant}
-      .showNewer=${!!this._chosenVariant}
-      .lookup=${this._lookup}></umbradesktop-compare-value>`;
-  }
-
-  /**
-   * Rows.
-   * @param rows The rows.
-   * @returns The template.
-   */
-  #renderRows(rows: ReadonlyArray<UmbraDesktopCompareRow>) {
-    return repeat(
-      rows,
-      (row) => `${row.kind}|${row.alias}|${row.culture}|${row.segment}`,
-      (row) => html`<div class="row ${row.same ? 'same-row' : ''}">
-        <div class="heading">
-          <span class="label">${this.#label(row)}</span>
-          ${row.shared ? html`<span class="mark">${this.localize.term('umbraDesktop_compareAllLanguages')}</span>` : nothing}
-        </div>
-        ${this.#renderValue(row)}
-      </div>`,
-    );
-  }
-
-  /** The rows that differ, how many do not, and where else something does. */
-  #renderResult(result: UmbraDesktopCompareResult) {
-    const differing = result.rows.filter((row) => !row.same);
-    const same = result.rows.filter((row) => row.same);
+    const boxes = this.#boxes(this._onlyChanges ? differing : this._rows);
+    // The tabs of the page only say something when there is more than one place to be.
+    const hasTabs = new Set(this._rows.filter((row) => row.propertyKey).map((row) => row.tab)).size > 1;
+    let tab: string | undefined;
     return html`
-      ${differing.length ? this.#renderRows(differing) : html`<p class="none">${this.localize.term('umbraDesktop_compareNone')}</p>`}
-      ${same.length
-        ? html`<button
-            type="button"
-            class="link line same"
-            aria-expanded=${this._showSame ? 'true' : 'false'}
-            @click=${() => (this._showSame = !this._showSame)}>
-            <span class="chevron" aria-hidden="true"></span>
-            ${this.localize.term(same.length === 1 ? 'umbraDesktop_compareSameOne' : 'umbraDesktop_compareSameMany', same.length)}
-          </button>`
-        : nothing}
-      ${this._showSame ? this.#renderRows(same) : nothing}
-      ${result.otherVariants.map(
-        (variant) =>
-          html`<button type="button" class="link line other-variant" @click=${() => this.#showVariant(variant)}>
-            ${this.localize.term('umbraDesktop_compareOtherDiffers', this.#variantName(variant))}
-          </button>`,
-      )}
+      ${differing.length
+        ? nothing
+        : html`<div class="strip good equal">
+            <umb-icon name="icon-check"></umb-icon>
+            <div><b>${this.#noDifferences()[0]}.</b> ${this.#noDifferences()[1]}</div>
+          </div>`}
+      ${boxes.map((box) => {
+        const opensTab = hasTabs && box.tab !== undefined && box.tab !== tab;
+        tab = box.tab;
+        return html`${opensTab ? html`<h3 class="tab">${this.localize.string(box.tab)}</h3>` : nothing}
+          <uui-box .headline=${box.headline ? this.localize.string(box.headline) : null}>
+            ${repeat(box.rows, keyOf, (row) => this.#renderRow(row))}
+          </uui-box>`;
+      })}
     `;
   }
 
-  /** What the pane shows under the list. */
-  #renderBody() {
-    if (this._status === 'gone' || this._status === 'failed') {
-      return html`<div class="message" role="status">
-        ${this.localize.term(this._status === 'gone' ? 'umbraDesktop_compareGone' : 'umbraDesktop_compareFailed')}
-        ${this._status === 'failed'
-          ? html`<uui-button look="secondary" label=${this.localize.term('umbraDesktop_compareTryAgain')} @click=${this.#retry}></uui-button>`
-          : nothing}
-      </div>`;
-    }
-    if (this._status === 'loading' || !this._result) return html`<div class="waiting-for"><uui-loader></uui-loader></div>`;
-    return this.#renderResult(this._result);
-  }
-
-  /** What was restored, and what was not. */
-  #renderRestored() {
-    const restored = this._restored;
-    if (!restored) return nothing;
-    const list = (labels: string[]) => this.localize.list(labels);
-    return html`<div class="restored" role="status">
-      <strong>${this.localize.term('umbraDesktop_compareRestored')}</strong>
-      ${restored.readOnly.length ? html`<div>${this.localize.term('umbraDesktop_compareRestoreReadOnly', list(restored.readOnly))}</div>` : nothing}
-      ${restored.failed.length ? html`<div>${this.localize.term('umbraDesktop_compareRestoreFailed', list(restored.failed))}</div>` : nothing}
+  /** What just happened, above the footer. The element is always there, or a screen reader would not hear it. */
+  #renderNotice() {
+    const notice = this._notice;
+    const [news, ...rest] = notice?.lines ?? [];
+    const look = { restored: 'good', published: 'info', missing: 'info' } as const;
+    const icon = { restored: 'icon-check', published: 'icon-globe', missing: 'icon-alert' } as const;
+    return html`<div role="status">
+      ${notice
+        ? html`<div class="strip notice ${look[notice.kind]}">
+            <umb-icon name=${icon[notice.kind]}></umb-icon>
+            <div><b>${news}</b> ${rest.join(' ')}</div>
+            <button type="button" class="close" aria-label=${this.localize.term('general_close')} @click=${() => (this._notice = undefined)}>
+              <umb-icon name="icon-wrong"></umb-icon>
+            </button>
+          </div>`
+        : nothing}
     </div>`;
   }
 
-  /**
-   * The button that puts this version in the editor. Not for the last save, which Umbraco's own discard
-   * goes back to, and only for somebody who may both roll back and edit.
-   * @returns The bar, or nothing.
-   */
-  #renderRestore() {
-    const editor = this.#subject()?.editor;
-    if (this._status !== 'ready' || !editor || !this._mayRollBack || !this._source || this._source.kind === 'last-save') return nothing;
-    if (editor.isReadOnly(this.#variant)) return nothing;
-    const label = this.localize.term(this._source.kind === 'published' ? 'umbraDesktop_compareRestorePublished' : 'umbraDesktop_compareRestore');
-    const nothingToDo = !this._result?.rows.some((row) => !row.same);
-    return html`<div class="bar">
-      <span class="hint">${this.localize.term('umbraDesktop_compareRestoreHint')}</span>
-      <uui-button
-        class="restore"
-        look="primary"
-        label=${label}
-        ?disabled=${nothingToDo || this._restoring}
-        @click=${this.#onRestore}>${label}</uui-button>
-    </div>`;
+  /** The footer, level with the editor's own: what of the version is shown, and restoring all of it. */
+  #renderFooter() {
+    if (this._status !== 'ready') return nothing;
+    const changes = this._rows.filter((row) => !row.same).length;
+    const label = this.localize.term('umbraDesktop_compareOnlyChanges', changes);
+    return html`<footer>
+      <uui-toggle class="only" label=${label} .checked=${this._onlyChanges} @change=${this.#onOnlyChanges}></uui-toggle>
+      ${this._rows.some((row) => this.#mayRestore(row))
+        ? html`<uui-button
+            class="restore-all"
+            look="secondary"
+            label=${this.localize.term('umbraDesktop_compareRestoreAll')}
+            ?disabled=${this._restoring}
+            @click=${this.#onRestoreAll}>
+            <umb-icon name="icon-undo"></umb-icon> ${this.localize.term('umbraDesktop_compareRestoreAll')}
+          </uui-button>`
+        : nothing}
+    </footer>`;
   }
 
   override render() {
-    if (!this.#subject()) return html`<div class="message">${this.localize.term('umbraDesktop_compareWaiting')}</div>`;
-    return html`${this.#renderRestored()} ${this.#renderPicker()}
+    if (!this.#subject()) return html`<div class="full"><p>${this.localize.term('umbraDesktop_compareWaiting')}</p></div>`;
+    return html`${this.#renderHeader()}
       <div class="body">${this.#renderBody()}</div>
-      ${this.#renderRestore()}`;
+      ${this.#renderNotice()} ${this.#renderFooter()}`;
   }
 
   static override styles = [
@@ -754,117 +1023,270 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
         height: 100%;
         background: var(--uui-color-surface);
         color: var(--uui-color-text);
-        line-height: 1.45;
+        line-height: 1.5;
       }
-      .picker,
-      .row,
-      .bar,
-      .restored {
-        padding: var(--uui-size-space-3) var(--uui-size-space-4);
+      button {
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
       }
-      .picker {
-        flex: none;
-        border-bottom: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
+      button:focus-visible {
+        outline: 2px solid var(--uui-color-focus);
+        outline-offset: 1px;
       }
-      .picker .label {
-        margin-bottom: var(--uui-size-space-1);
-      }
-      uui-select {
-        display: block;
-        width: 100%;
-      }
-      .hint {
-        margin: var(--uui-size-space-2) 0 0;
+      small {
         color: var(--uui-color-text-alt);
-        font-size: 13px;
+        font-size: 12px;
       }
-      /* Only the rows scroll: the list above them and the button below them stay in reach. */
+      h3 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.3;
+      }
+      /* As high as the header and the footer of the editor beside it, by Umbraco's own measures, so the
+         lines run on from the one into the other. */
+      header,
+      footer {
+        flex: none;
+        display: flex;
+        align-items: center;
+        box-sizing: border-box;
+        padding: 0 var(--uui-size-space-5);
+      }
+      header {
+        height: var(--umb-header-layout-height, 70px);
+        border-bottom: 1px solid var(--uui-color-border);
+      }
+      footer {
+        height: var(--umb-footer-layout-height, 54px);
+        justify-content: space-between;
+        gap: var(--uui-size-space-3);
+        border-top: 1px solid var(--uui-color-border);
+      }
+      .pick {
+        display: flex;
+        align-items: center;
+        gap: var(--uui-size-space-3);
+        width: 100%;
+        height: 50px;
+        padding: 0 var(--uui-size-space-3) 0 var(--uui-size-space-2);
+        border: 1px solid var(--uui-color-border-emphasis);
+        border-radius: var(--uui-border-radius);
+        background: var(--uui-color-surface);
+      }
+      .pick:hover,
+      .option:hover,
+      .more:hover {
+        background: var(--uui-color-surface-emphasis);
+      }
+      .names {
+        flex: 1;
+        min-width: 0;
+      }
+      .names b,
+      .names small {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.35;
+      }
+      .pick b {
+        font-size: 16px;
+      }
+      .round {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--uui-color-surface-alt);
+        color: var(--uui-color-interactive);
+      }
+      .round.chosen {
+        background: var(--uui-color-default);
+        color: var(--uui-color-default-contrast);
+      }
+      .list {
+        box-sizing: border-box;
+        width: var(--list-width);
+        max-height: min(60vh, 520px);
+        overflow-y: auto;
+        padding: var(--uui-size-space-2) 0;
+        border: 1px solid var(--uui-color-border);
+        border-radius: var(--uui-border-radius);
+        background: var(--uui-color-surface);
+        box-shadow: var(--uui-shadow-depth-3);
+      }
+      .option {
+        display: flex;
+        align-items: center;
+        gap: var(--uui-size-space-3);
+        width: 100%;
+        padding: var(--uui-size-space-2) var(--uui-size-space-4);
+        border: 0;
+        background: none;
+      }
+      .option:focus-visible,
+      .more:focus-visible {
+        outline-offset: -2px;
+      }
+      .option[aria-current='true'] {
+        background: var(--uui-color-surface-emphasis);
+      }
+      umb-user-avatar {
+        flex: none;
+        font-size: 12px;
+        width: 32px;
+      }
+      .group {
+        display: flex;
+        align-items: center;
+        gap: var(--uui-size-space-2);
+        padding: var(--uui-size-space-3) var(--uui-size-space-4) var(--uui-size-space-2);
+      }
+      .group.after {
+        margin-top: var(--uui-size-space-2);
+        border-top: 1px solid var(--uui-color-divider);
+      }
+      .group small {
+        margin-left: auto;
+      }
+      .more {
+        display: block;
+        width: calc(100% - 2 * var(--uui-size-space-4));
+        margin: var(--uui-size-space-2) var(--uui-size-space-4);
+        padding: var(--uui-size-space-2);
+        border: 1px dashed var(--uui-color-border-emphasis);
+        border-radius: var(--uui-border-radius);
+        background: none;
+        text-align: center;
+      }
+      /* Only the fields scroll. */
       .body {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
+        background: var(--uui-color-background);
+      }
+      uui-box,
+      .tab,
+      .equal {
+        margin: var(--uui-size-space-5);
+      }
+      .tab + uui-box {
+        margin-top: calc(-1 * var(--uui-size-space-2));
+      }
+      uui-box {
+        --uui-box-default-padding: 0;
       }
       .row {
-        border-bottom: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
+        padding: var(--uui-size-space-5);
       }
-      .heading {
+      .row + .row {
+        border-top: 1px solid var(--uui-color-divider);
+      }
+      .row.differs {
+        background: ${FIELD_TINT};
+      }
+      .shared {
+        color: var(--uui-color-text-alt);
+      }
+      .name {
+        box-sizing: border-box;
+        min-height: var(--uui-size-11);
+        padding: 5px var(--uui-size-space-3);
+        border: 1px solid var(--uui-color-disabled-standalone, var(--uui-color-border));
+        border-radius: var(--uui-border-radius);
+        background: var(--uui-color-disabled);
+        overflow-wrap: anywhere;
+      }
+      .actions {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
-        gap: var(--uui-size-space-1) var(--uui-size-space-2);
-        margin-bottom: 2px;
-      }
-      .label {
-        font-weight: 700;
+        gap: var(--uui-size-space-1) var(--uui-size-space-5);
+        margin-top: var(--uui-size-space-2);
       }
       .link {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--uui-size-space-1);
+        padding: 2px 0;
         border: 0;
-        padding: 0;
         background: none;
-        font: inherit;
         color: var(--uui-color-interactive);
-        text-align: left;
-        cursor: pointer;
+        font-size: 13px;
+        font-weight: 700;
       }
       .link:hover {
         color: var(--uui-color-interactive-emphasis);
         text-decoration: underline;
       }
-      .link:focus-visible {
-        outline: 2px solid var(--uui-color-focus);
-        outline-offset: -2px;
-      }
-      .line {
+      .strip {
         display: flex;
         align-items: center;
-        gap: var(--uui-size-space-2);
-        width: 100%;
-        padding: var(--uui-size-space-3) var(--uui-size-space-4);
-        border-bottom: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
+        gap: var(--uui-size-space-3);
+        padding: var(--uui-size-space-3) var(--uui-size-space-5);
       }
-      .chevron {
+      .strip > div {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .strip umb-icon {
         flex: none;
-        width: 5px;
-        height: 5px;
-        border: solid currentColor;
-        border-width: 0 1.5px 1.5px 0;
-        rotate: -45deg;
       }
-      [aria-expanded='true'] > .chevron {
-        rotate: 45deg;
+      .strip.good {
+        background: color-mix(in srgb, var(--uui-color-positive) 16%, var(--uui-color-surface));
       }
-      .none {
-        margin: 0;
-        padding: var(--uui-size-space-4);
-        border-bottom: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
+      .strip.info {
+        background: color-mix(in srgb, var(--uui-color-default) 12%, var(--uui-color-surface));
       }
-      .bar {
+      .equal {
+        border-radius: var(--uui-border-radius);
+      }
+      .close {
         flex: none;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--uui-size-space-2) var(--uui-size-space-3);
-        border-top: 1px solid var(--uui-color-divider-standalone, var(--uui-color-border));
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--uui-border-radius);
+        background: none;
       }
-      .bar .hint {
-        margin: 0;
-      }
-      .restored {
-        flex: none;
-        border-left: 4px solid var(--uui-color-positive-standalone);
-        background: var(--uui-color-surface-alt);
-      }
-      .message,
-      .waiting-for {
+      .full {
+        box-sizing: border-box;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: var(--uui-size-space-3);
-        padding: var(--uui-size-space-6) var(--uui-size-space-4);
+        gap: var(--uui-size-space-2);
+        min-height: 100%;
+        padding: var(--uui-size-space-6) var(--uui-size-layout-2);
         text-align: center;
-        color: var(--uui-color-text-alt);
+      }
+      .full p {
+        margin: 0;
+        max-width: 300px;
+        font-size: 15px;
+      }
+      .sign {
+        display: grid;
+        place-items: center;
+        width: 68px;
+        height: 68px;
+        margin-bottom: var(--uui-size-space-3);
+        border-radius: 50%;
+        background: var(--uui-color-surface);
+        font-size: 32px;
+      }
+      .full.good .sign {
+        background: var(--uui-color-positive);
+        color: var(--uui-color-positive-contrast);
       }
     `,
   ];

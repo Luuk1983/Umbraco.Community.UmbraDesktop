@@ -1,5 +1,7 @@
 import type { UmbraDesktopCompareEditor } from '../editors';
 import type { UmbraDesktopCompareVariant } from '../rows';
+import type { UmbraDesktopTextPart } from '../text-diff';
+import { highlightIn } from './highlight';
 import type { PropertyValues } from '@umbraco-cms/backoffice/external/lit';
 import { css, customElement, html, property, state } from '@umbraco-cms/backoffice/external/lit';
 import { createExtensionElement } from '@umbraco-cms/backoffice/extension-api';
@@ -55,6 +57,10 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
   @property({ attribute: false })
   variant?: UmbraDesktopCompareVariant;
 
+  /** The value's text in parts, to mark the words in that differ. For an editor that shows it as text. */
+  @property({ attribute: false })
+  parts?: ReadonlyArray<UmbraDesktopTextPart>;
+
   /** The editor's element, once it has been built. */
   @state()
   private _element?: UmbPropertyEditorUiElement;
@@ -68,6 +74,9 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
   #variantContext = new UmbVariantContext(this).inherit();
   #dataset = new CompareDatasetContext(this);
   #property = new UmbPropertyContext(this);
+
+  /** Takes the marks in the text away. */
+  #unmark?: () => void;
 
   /** The editor that is built or being built, so the same one is not built twice. */
   #building?: string;
@@ -100,6 +109,17 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
       void this.#build();
     }
     if (changed.has('value')) this.#setValue();
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.#unmark?.();
+    this.#unmark = this._element && this.parts ? highlightIn(this, this.parts) : undefined;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#unmark?.();
   }
 
   /**

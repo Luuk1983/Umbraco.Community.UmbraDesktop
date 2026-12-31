@@ -167,7 +167,7 @@
     },
     {
       "ImageUrl": "https://raw.githubusercontent.com/Luuk1983/Umbraco.Community.UmbraDesktop/main/docs/screenshots/compare.png",
-      "Caption": "Compare: what is different from the published page, your last save or an older version, field by field and block by block. Put an older version back in the editor and look at it before you save."
+      "Caption": "Compare: the published page or an older version beside your editor, with what is different marked. Put one field back, or all of it."
     },
     {
       "ImageUrl": "https://raw.githubusercontent.com/Luuk1983/Umbraco.Community.UmbraDesktop/main/docs/screenshots/notifications.png",

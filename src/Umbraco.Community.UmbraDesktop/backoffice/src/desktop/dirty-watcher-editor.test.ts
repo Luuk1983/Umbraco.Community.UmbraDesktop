@@ -44,7 +44,6 @@ function track(over: Record<string, unknown> = {}) {
     entityType: state('document'),
     setPropertyValue: async (alias: string, value: unknown, id: { toString(): string }) => void calls.push([alias, value, id.toString()]),
     setName: (name: string, id: { toString(): string }) => void calls.push([name, id.toString()]),
-    setTemplate: (unique: string | null) => void calls.push([unique]),
     readOnlyGuard: { rules, getIsPermittedForVariant: (id: { culture: string | null }) => id.culture === 'nl-NL' },
     propertyViewGuard: { rules: state([]), getIsPermittedForVariantAndProperty: (_: unknown, type: { unique: string }) => type.unique !== 'secret' },
     propertyWriteGuard: {
@@ -80,8 +79,7 @@ it('sets a field, the name and the template of the open page', async () => {
   await subject().editor!.setValue('title', 'x', english);
   await subject().editor!.setValue('image', 'y', all);
   subject().editor!.setName('Home', english);
-  subject().editor!.setTemplate!('t');
-  expect(calls).to.deep.equal([['title', 'x', 'en-US'], ['image', 'y', 'invariant'], ['Home', 'en-US'], ['t']]);
+  expect(calls).to.deep.equal([['title', 'x', 'en-US'], ['image', 'y', 'invariant'], ['Home', 'en-US']]);
 });
 
 it('has no editor on a workspace without fields', () => {

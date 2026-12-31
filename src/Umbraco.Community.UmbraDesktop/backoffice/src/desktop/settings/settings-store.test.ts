@@ -29,6 +29,7 @@ it('round-trips settings through serialise and parse', () => {
     locale: { source: 'browser', hourCycle: 'h23' },
     reopenWindows: 'off',
     viewsBeside: false,
+    compareOnlyChanges: true,
   };
   expect(parseSettings(serialiseSettings(settings))).to.deep.equal(settings);
 });
@@ -416,4 +417,10 @@ describe('the launcher layout', () => {
       deletedGroups: [],
     });
   });
+});
+
+it('remembers Only changes in Compare, and leaves it out until somebody used it', () => {
+  expect(parseSettings(null)).to.not.have.property('compareOnlyChanges');
+  expect(parseSettings(JSON.stringify({ v: 1, compareOnlyChanges: true })).compareOnlyChanges).to.equal(true);
+  expect(parseSettings(JSON.stringify({ v: 1, compareOnlyChanges: 'yes' }))).to.not.have.property('compareOnlyChanges');
 });

@@ -5,7 +5,8 @@
 > colleague just saved. The comparison itself only shows. What you can do with it depends on what you
 > compare with: put an older version back in your editor, or combine a colleague's changes with yours.
 
-- **Status:** Step 1 is built (§13 says what the build changed and taught). Steps 2 and 3 are not. The four
+- **Status:** Step 1 is built, and built again after using it: where §14 says something else than §3, §5, §6 or §13,
+  §14 holds. Steps 2 and 3 are not built. The four
   uncertain points were tried on a running 17.7.1 site first and hold (§9). Other facts about Umbraco are read in
   its source at 17.6.0
 - **Date:** 2026-12-29
@@ -15,7 +16,8 @@
   [#31](https://github.com/Luuk1983/Umbraco.Community.UmbraDesktop/issues/31)
 - **Builds on:** [attached windows](2026-09-27-attached-windows-design.md) and the
   [overwrite guard](2026-09-08-overwrite-guard-design.md). Replaces §10 of the latter
-- **Mockup:** [`mockups/2026-12-29-compare.html`](mockups/2026-12-29-compare.html)
+- **Mockup:** [`mockups/compare/redesign.html`](mockups/compare/redesign.html) for §14,
+  [`mockups/2026-12-29-compare.html`](mockups/2026-12-29-compare.html) for the first design and for step 2
 - **Target:** `v17/main` first, then merged up
 
 ---
@@ -417,3 +419,98 @@ exist).
   attached windows, which asks for little room for the editor.
 - Popping the pane out, or docking it, starts it again on the published version. Attached content is mounted anew
   when it moves, and holds nothing.
+
+## 14. The redesign after using it
+
+Luuk used the first build on 2026-12-31. What it does was good, how it looked was not: what you compare with looked like a
+footnote, "No differences" and the number of unchanged fields were easy to miss, and nothing about it looked like
+Umbraco. This was decided with a [mockup](mockups/compare/redesign.html), and built the same day.
+
+**The pane shows the other version, and nothing of yours.** Your version is in the editor beside it. So there is no
+before and after, no "Your editor" in the header, and no text that has both in it.
+
+**The header holds one thing: which version you see.** It is a large button with the name and the date, in a header
+as high as the editor's own (`--umb-header-layout-height`, 70px). It opens a list with the published version, and
+under **Version history** the older ones by date and person. The list holds choices and no explanation.
+
+**The last saved version is no longer a choice.** It only differs from the editor while there are unsaved changes, and
+Umbraco's own discard goes back to it. So a page that was never published has nothing to compare with: its
+**Compare** button is disabled and says why.
+
+**The fields are drawn by Umbraco's `umb-property-layout`,** with the name and the description, in groups, in the order
+of the page. It puts the name beside the editor when there is room and above it when there is not, so we
+do not. "Shared across cultures" is a line of text under the name, in core's own words.
+
+**The whole version, or only the changes.** Those are two different questions: what did this page look like, and what
+changed. The pane opens on the whole version, because Umbraco's Rollback does. A switch in the footer, **Only
+changes (4)**, leaves the fields that differ. It is remembered per person.
+
+**What differs is yellow.** The background of the field among other fields, a block in a list, and the words of the older
+text that are not in yours. Words that are only in yours are not marked: they are not in this version. A block that is
+only in your editor is a dashed line that says so. No pills. The colour is never the only sign, since only a field that
+differs has **Restore**, and a screen reader hears it in words.
+
+**Under each value** are **Restore**, only where the field differs, and **Show in editor**, which opens the right tab, scrolls the
+editor to the field and lights it up for a moment.
+
+**Restoring one field is possible now,** which §12 had dropped. It is always the whole value of a field, never a single block.
+
+- A field that was changed and not saved asks first, because that value exists nowhere else. Any other field is restored
+  at once.
+- **Restore all** is in the footer, level with the editor's Save buttons. It always asks, names the fields, and says which of
+  them have unsaved changes.
+- Afterwards a line says that it is in the editor and has to be saved.
+
+**It always follows a publish.** The first build missed some when there were unsaved changes: it listened to the window's
+`changedElsewhere`, which is raised once and not when the published content equals the last save. The pane follows an event
+of the server for the page, one that this package sends itself (see below). When somebody else published, it says so.
+
+**Languages.** The pane follows the language of the editor and does not show another one. When nothing differs on a page with
+several languages it names the language: "No differences in English".
+
+**No differences** fills the pane when only the changes are shown, and says what that means.
+
+**Step 2** opens this same pane from the notice, with "Just saved by" as the version.
+
+**Considered and dropped:** both values side by side, for which there is no room and no need. Scrolling the two sides together, which
+needs both pages equally long and half the window. **Show in editor** does the same when it is asked for. An undo after
+restoring, which the question before it replaces. A button that takes the editor to another language that differs.
+
+### What the build taught
+
+Three things were tried on a running 17.7.1 site before anything was built.
+
+1. **`umb-property-layout` works in the pane.** In a pane of 440px it puts the name above the value, in a window of 900px beside
+   it.
+2. **A field can be found on another tab.** Core puts a `data-mark` on every tab (`content-tab:tab/<name>`) for its own tests. Pressing
+   the link inside it opens the tab, and the field is there within 0.2 seconds. The address changes and nothing asks about
+   unsaved changes.
+3. **Umbraco does not announce a publish.** `ServerEventSender` listens to `ContentSavedNotification` and to nothing about
+   publishing. "Save and publish" is a save that is announced and a publish that is not, so whoever fetches what is live at that
+   moment is too early. Publishing a saved page, and scheduled publishing, are not announced at all. So the package does it:
+   `ServerEvents/DocumentPublishEventSender.cs` sends `Published` and `Unpublished` through Umbraco's own `IServerEventRouter`, as
+   events about documents, so they reach the people who already hear of a save. Core's backoffice knows neither type
+   and leaves them alone. Measured: the pane shows the new version 0.1 seconds after the publish. Asking the server every few
+   seconds was the other way, and was not chosen.
+
+What came up while building:
+
+- **What is live is asked, not read off the open page.** The editor does not hear of a publish either, so its state can be old. The
+  answer of `GET document/{id}/published` says per language whether it is live and since when, and is a 404 when nothing is.
+- **The template is gone from the comparison.** An older version does not name one, and the published page always says it has
+  none. With the last save no longer a choice there was nothing left to compare it with.
+- **Words in a rich text are marked from the outside,** with the browser's own highlights (`values/highlight.ts`), so the text is
+  in Umbraco's editor with its headings and lists. A highlight is styled inside the shadow root its text is in.
+- **Blocks are in the order of the older version,** and are called what the data type calls them, as on the page. What is not in
+  a field, such as another place or another width, is a few words of plain text.
+- **`scrollIntoView` scrolls too much.** It also scrolls what is around the frame, and pushed the whole window up inside its own
+  frame. Only the part of the editor that scrolls is moved.
+- **A window knows which page it shows before that page has arrived.** The **Compare** button read the saved page too early after
+  going to another page, and never looked again.
+- **A page that is not live can still have older versions,** when it was taken offline. That is asked once, and only for such a
+  page, before **Compare** says there is nothing.
+- **No differences is also said above the whole version,** as a green line. Filling the pane with it would hide the version somebody
+  asked for.
+- **The tabs of the page are headings** above the groups, when it has more than one.
+
+Not tried: Umbraco 18 and 19, segments, editors of other packages, and a screen reader.

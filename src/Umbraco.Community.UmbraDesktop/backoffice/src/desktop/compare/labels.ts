@@ -22,6 +22,7 @@ export interface UmbraDesktopCompareContentType {
     unique: string;
     alias: string;
     name: string;
+    description?: string | null;
     container?: { id: string } | null;
     sortOrder: number;
     variesByCulture: boolean;
@@ -43,6 +44,12 @@ export interface UmbraDesktopCompareField {
   alias: string;
   /** Its label, as the editor shows it. May hold a localization token. */
   label: string;
+  /** What it says under its label, which is markdown. */
+  description?: string;
+  /** The tab it is on, by name, which is what makes two tabs one. Undefined for a field outside the tabs. */
+  tab?: string;
+  /** The group it is in, by name. Undefined for a field outside the groups. */
+  group?: string;
   /** Whether each language has its own value. */
   variesByCulture: boolean;
   /** Whether each segment has its own value. */
@@ -55,6 +62,8 @@ export interface UmbraDesktopCompareField {
 export interface UmbraDesktopCompareType {
   /** Its name. May hold a localization token. */
   name: string;
+  /** Its icon. */
+  icon?: string;
   /** Its fields, in the order the editor shows them. */
   fields: UmbraDesktopCompareField[];
 }
@@ -89,11 +98,16 @@ export function orderedFields(types: ReadonlyArray<UmbraDesktopCompareContentTyp
     const own: Step = [container.type === 'Tab' ? 2 : 1, sortOrders.get(pathOf(container)) ?? 0, container.name];
     return [...(parent ? stepsTo(parent) : []), own];
   };
+  /** The name of the tab or the group a field is in, looking upwards from its container. */
+  const nameOf = (kind: string, container: Container | null | undefined): string | undefined => {
+    if (!container) return undefined;
+    return container.type === kind ? container.name : nameOf(kind, container.parent && containers.get(container.parent.id));
+  };
   const placed = types.flatMap((type) =>
     type.properties.map((property) => {
       const container = property.container && containers.get(property.container.id);
       const own: Step = [0, property.sortOrder, ''];
-      return { property, steps: [...(container ? stepsTo(container) : []), own] };
+      return { property, tab: nameOf('Tab', container || null), group: nameOf('Group', container || null), steps: [...(container ? stepsTo(container) : []), own] };
     }),
   );
   placed.sort((a, b) => {
@@ -105,10 +119,13 @@ export function orderedFields(types: ReadonlyArray<UmbraDesktopCompareContentTyp
     }
     return a.steps.length - b.steps.length;
   });
-  return placed.map(({ property }) => ({
+  return placed.map(({ property, tab, group }) => ({
     key: property.unique,
     alias: property.alias,
     label: property.name,
+    description: property.description || undefined,
+    tab,
+    group,
     variesByCulture: property.variesByCulture,
     variesBySegment: property.variesBySegment,
     dataTypeKey: property.dataType?.unique,
@@ -193,9 +210,9 @@ export class UmbraDesktopCompareTypes extends UmbControllerBase {
         for (const { contentType } of found.compositions ?? []) await collect(contentType.unique);
       };
       await collect(key);
-      this.#types.set(key, { name: all.get(key)!.name, fields: orderedFields([...all.values()]) });
+      this.#types.set(key, { name: all.get(key)!.name, icon: all.get(key)!.icon ?? undefined, fields: orderedFields([...all.values()]) });
     } catch {
-      this.#types.set(key, { name: '', fields: [] });
+      this.#types.set(key, { name: '', icon: undefined, fields: [] });
     } finally {
       this.#loading.delete(key);
     }

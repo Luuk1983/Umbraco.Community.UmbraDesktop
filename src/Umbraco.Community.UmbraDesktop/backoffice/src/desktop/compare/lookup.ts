@@ -18,6 +18,8 @@ export interface UmbraDesktopCompareLookup {
   hasSummary(editorAlias: string): boolean;
   /** Whether this person may see a field inside a block, by the key of its property type. */
   mayView(propertyKey: string): boolean;
+  /** Whether only what differs is shown, which inside a block leaves out its fields that are the same. */
+  onlyChanges: boolean;
   /** Whether an uploaded file is still there. */
   fileExists(src: string): Promise<boolean>;
 }

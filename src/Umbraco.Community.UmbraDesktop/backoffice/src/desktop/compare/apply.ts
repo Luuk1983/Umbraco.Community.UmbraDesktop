@@ -24,11 +24,11 @@ function olderValue(row: UmbraDesktopCompareRow): unknown {
  * Put an older version in the open editor. Nothing is saved: afterwards the page holds unsaved
  * changes, exactly as if somebody had typed them.
  *
- * It takes the rows on screen, which are the language shown and the shared fields, so what is restored
- * is what the pane showed and nothing else. Umbraco's own rollback call is not used because it saves at
+ * It takes rows of the pane, one or all of them, which are the language shown and the shared fields, so
+ * what is restored is what the pane showed and nothing else. Umbraco's own rollback call is not used because it saves at
  * once, and a draft that was never published is then gone for good (design §6).
  * @param editor The open editor.
- * @param rows The rows the pane shows.
+ * @param rows The rows to restore. One that is the same is left alone.
  * @param variant The language and segment they are for.
  * @returns What was left out, for the pane to say.
  */
@@ -47,7 +47,6 @@ export async function restoreInto(
     }
     try {
       if (row.kind === 'field') await editor.setValue(row.alias, olderValue(row), own);
-      else if (row.kind === 'template') editor.setTemplate?.(typeof row.before === 'string' ? row.before : null);
       // A language that did not exist yet has no older name, and a page cannot be without one.
       else if (row.before) editor.setName(String(row.before), own);
     } catch {

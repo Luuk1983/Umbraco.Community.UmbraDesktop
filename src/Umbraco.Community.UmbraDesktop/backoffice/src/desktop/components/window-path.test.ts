@@ -559,6 +559,28 @@ describe('the compare action', () => {
     dispose();
   });
 
+  it('does nothing and says why while there is nothing to compare with, and can still be reached', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.comparable = true;
+    element.compareNothing = true;
+    await element.updateComplete;
+    const asked: unknown[] = [];
+    element.addEventListener('umbradesktop-path-compare', (e) => asked.push(e));
+    const button = root.querySelector('button.path-compare') as HTMLButtonElement;
+    button.click();
+    expect(asked).to.have.length(0);
+    expect(button.getAttribute('aria-disabled')).to.equal('true');
+    expect(button.title).to.contain('compareOpenNothing');
+    // A button that is really disabled cannot be reached with the keyboard, and then never says why.
+    expect(button.disabled).to.equal(false);
+    // Closing it is always possible.
+    element.compareActive = true;
+    await element.updateComplete;
+    button.click();
+    expect(asked).to.have.length(1);
+    dispose();
+  });
+
   it('is padded and drawn as Preview is', async () => {
     const { element, root, dispose } = await mountPath(crumbs);
     element.previewable = element.comparable = true;

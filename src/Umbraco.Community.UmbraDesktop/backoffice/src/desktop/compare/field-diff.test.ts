@@ -20,17 +20,10 @@ const differing = (before: UmbraDesktopCompareValue[], after: UmbraDesktopCompar
     .map((f) => [f.alias, f.culture, f.segment].filter(Boolean).join(':'));
 
 describe('toComparable', () => {
-  it('reads the values, the names and the template of a page', () => {
-    const page = toComparable({ values: [value('a', 1)], variants: [{ culture: 'en-US', name: 'Home', state: 'Draft' }], template: { unique: 't' } });
+  it('reads the values and the names of a page', () => {
+    const page = toComparable({ values: [value('a', 1)], variants: [{ culture: 'en-US', name: 'Home', state: 'Draft' }] });
     expect(page.values).to.have.length(1);
     expect(page.names).to.deep.equal([{ culture: 'en-US', segment: null, name: 'Home' }]);
-    expect(page.template).to.equal('t');
-  });
-
-  it('knows a page without a template from an answer that does not name one', () => {
-    expect(toComparable({ values: [], variants: [], template: null }).template).to.equal(null);
-    expect(toComparable(CAPTURED_OLD).template).to.equal(undefined);
-    expect(toComparable({ values: [], variants: [], template: { id: 't' } }).template).to.equal('t');
   });
 });
 

@@ -48,8 +48,10 @@ export function isRichText(value: unknown): value is UmbraDesktopRichText {
 }
 
 /**
- * Read a page out of a workspace's data or a server's answer, which name the same things alike except
- * for the template's key.
+ * Read a page out of a workspace's data or a server's answer, which name the same things alike.
+ *
+ * Without its template. An older version does not say which one it had, and the published page always
+ * answers that it has none, so there is nothing to compare it with (design §14).
  * @param model The data.
  * @returns The page.
  */
@@ -57,12 +59,10 @@ export function toComparable(model: unknown): UmbraDesktopComparable {
   const page = (model ?? {}) as {
     values?: ReadonlyArray<Partial<UmbraDesktopCompareValue>>;
     variants?: ReadonlyArray<Partial<UmbraDesktopCompareName>>;
-    template?: { unique?: string; id?: string } | null;
   };
   return {
     values: (page.values ?? []).map(completeValue),
     names: (page.variants ?? []).map((v) => ({ culture: v.culture ?? null, segment: v.segment ?? null, name: v.name ?? '' })),
-    template: page.template ? (page.template.unique ?? page.template.id) : page.template,
   };
 }
 

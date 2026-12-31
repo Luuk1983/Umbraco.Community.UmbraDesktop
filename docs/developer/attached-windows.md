@@ -247,6 +247,8 @@ the page itself rather than its address. It adds three things to the preview's p
 | --- | --- |
 | `dirty-watcher.ts`, `UmbraDesktopWorkspaceEditor` | Reading what is in the editor, hearing each change, setting a field, and asking what this person may see and edit. On the owner's subject, from `manager.subjectsOf(ownerId)` |
 | `compare/compare.element.ts`, `#onSubjects` | Following the owner to a new copy of its page: a reload replaces the subject, and `manager.onSubjectsChanged` is the only thing that says so |
+| `compare/show-in-editor.ts` | Bringing something on screen in the owner's page: opening its tab by core's own marks, and scrolling the page without moving the window around it |
+| `compare/published.controller.ts` | Hearing that a document was published. Umbraco only announces a save, so the package's server code sends this one |
 | `compare/rollback-right.ts` | Asking something in the page's own terms. The function runs in the frame, published on its window by `beside/realm.entrypoint.ts` |
 | `compare/values/editor.element.ts` | One of Umbraco's property editors on the desktop page, read-only, with a value of your own |
 

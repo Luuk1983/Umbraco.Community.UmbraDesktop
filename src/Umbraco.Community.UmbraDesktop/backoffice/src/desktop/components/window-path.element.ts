@@ -94,6 +94,13 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
   @property({ attribute: false })
   public comparable = false;
 
+  /**
+   * Whether that document has no other version yet, because it was never published. Compare then says so and
+   * does nothing, rather than being gone: somebody who looks for it learns how to get it.
+   */
+  @property({ attribute: false })
+  public compareNothing = false;
+
   /** Whether the comparison is open, as {@link previewActive} is for a preview. */
   @property({ attribute: false })
   public compareActive = false;
@@ -241,15 +248,18 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
     const compare = this.comparable && !this.compareDocked;
     const preview = this.previewable && !this.previewDocked;
     if (!compare && !preview) return nothing;
+    const nothingToCompare = this.compareNothing && !this.compareActive;
+    const compareTitle = nothingToCompare ? 'compareOpenNothing' : this.compareActive ? 'compareClose' : 'compareOpenTitle';
     return html`<span class="path-actions">
       ${compare
         ? html`<button
             class="path-action path-compare ${this.compareActive ? 'path-action-on' : ''}"
             type="button"
             aria-pressed=${this.compareActive ? 'true' : 'false'}
-            title=${this.localize.term(this.compareActive ? 'umbraDesktop_compareClose' : 'umbraDesktop_compareOpenTitle')}
+            aria-disabled=${nothingToCompare ? 'true' : 'false'}
+            title=${this.localize.term(`umbraDesktop_${compareTitle}`)}
             aria-label=${this.localize.term('umbraDesktop_compareOpen')}
-            @click=${this.#compare}>
+            @click=${nothingToCompare ? nothing : this.#compare}>
             <umb-icon class="path-compare-icon" name="icon-columns-2"></umb-icon>
             <span class="path-compare-label">${this.localize.term('umbraDesktop_compareOpen')}</span>
           </button>`
@@ -445,7 +455,13 @@ export class UmbraDesktopWindowPathElement extends UmbLitElement {
       /* A toolbar button's hover, shared with the pane header's controls and the Dock button, and
          separate from a crumb's: Windows 98 hovers a crumb in its navy selection, as a link, and a
          toolbar button by raising it. */
-      .path-action:hover {
+      /* Not the button's own 'disabled', which takes it out of reach of the keyboard and with it the reason
+         in its title. */
+      .path-action[aria-disabled='true'] {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .path-action:not([aria-disabled='true']):hover {
         background: var(
           --umbradesktop-strip-button-hover-background,
           var(--umbradesktop-path-link-hover-background, var(--uui-color-surface-emphasis))

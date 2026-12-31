@@ -73,15 +73,20 @@ describe('diffBlocks', () => {
     expect(said(list(CAPTURED_OLD, 'grid'), list(CAPTURED_NOW, 'grid'))).to.deep.equal({ [K.grid]: 'changed, layout', [K.gridAdded]: 'added' });
   });
 
-  it('finds an added and a removed block, and puts the removed one where it was', () => {
+  it('finds an added and a removed block, and puts the added one where the editor has it', () => {
     const before = blocks([{ key: 'a' }, { key: 'gone' }, { key: 'b' }]);
     const after = blocks([{ key: 'a' }, { key: 'b' }, { key: 'new' }]);
     expect(said(before, after)).to.deep.equal({ gone: 'removed', new: 'added' });
     expect(diff(before, after).map((b) => b.key)).to.deep.equal(['a', 'gone', 'b', 'new']);
   });
 
-  it('puts a block that was removed from the top at the top', () => {
-    expect(diff(blocks([{ key: 'gone' }, { key: 'a' }]), blocks([{ key: 'a' }])).map((b) => b.key)).to.deep.equal(['gone', 'a']);
+  it('puts a block that was added at the top at the top', () => {
+    expect(diff(blocks([{ key: 'a' }]), blocks([{ key: 'new' }, { key: 'a' }])).map((b) => b.key)).to.deep.equal(['new', 'a']);
+  });
+
+  it('is in the order of the older version, which is the one on screen', () => {
+    const list = (keys: string) => blocks([...keys].map((key) => ({ key })));
+    expect(diff(list('abc'), list('cxba')).map((b) => b.key)).to.deep.equal(['a', 'b', 'c', 'x']);
   });
 
   it('says one block moved when one block moved, and which way', () => {

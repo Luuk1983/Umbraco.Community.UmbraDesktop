@@ -50,8 +50,6 @@ interface ComparableWorkspace {
   setPropertyValue?: (alias: string, value: unknown, variantId: UmbVariantId) => Promise<void>;
   /** Set the name in one language. */
   setName?: (name: string, variantId: UmbVariantId) => void;
-  /** Set the template, on a document. */
-  setTemplate?: (unique: string | null) => void;
   /** Whether a language is read-only. A rule here permits being read-only, not editing. */
   readOnlyGuard?: { rules: Subscribable<unknown>; getIsPermittedForVariant(variantId: UmbVariantId): boolean };
   /** Whether a field may be seen. */
@@ -93,8 +91,6 @@ export interface UmbraDesktopWorkspaceEditor {
   setValue(alias: string, value: unknown, variant: Variant): Promise<void>;
   /** Set the page's name in one language and segment. */
   setName(name: string, variant: Variant): void;
-  /** Set the page's template, or none. Absent on a workspace that has no template. */
-  setTemplate?(unique: string | null): void;
   /**
    * Hear about every change of what the editor holds, or of what this person may do with it.
    *
@@ -244,7 +240,6 @@ function editorOf(workspace: ComparableWorkspace, host: EventTarget, listeners: 
   return {
     setValue: (alias, value, variant) => workspace.setPropertyValue!(alias, value, id(variant)),
     setName: (name, variant) => workspace.setName!(name, id(variant)),
-    setTemplate: workspace.setTemplate ? (unique) => workspace.setTemplate!(unique) : undefined,
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

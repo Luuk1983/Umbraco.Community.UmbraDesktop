@@ -7,11 +7,14 @@ import { CAPTURED_NOW, CAPTURED_OLD } from './captured-page.test-helper';
 import './compare.element.js';
 import type { UmbraDesktopCompareElement } from './compare.element.js';
 import { UmbraDesktopVersionGone } from './repository';
+import { expectNameShownAsText, HOSTILE_NAME } from '../confirm-content.test-helper';
 import { toComparable } from './field-diff';
 import { UmbContextProvider } from '@umbraco-cms/backoffice/context-api';
 import { UMB_CURRENT_USER_CONTEXT } from '@umbraco-cms/backoffice/current-user';
 import { umbLocalizationManager } from '@umbraco-cms/backoffice/localization-api';
-import { umbExtensionsRegistry } from '@umbraco-cms/backoffice/extension-registry';
+import { html, render } from '@umbraco-cms/backoffice/external/lit';
+import { Subject } from '@umbraco-cms/backoffice/external/rxjs';
+import { UMB_MANAGEMENT_API_SERVER_EVENT_CONTEXT } from '@umbraco-cms/backoffice/management-api';
 import { UMB_MODAL_MANAGER_CONTEXT } from '@umbraco-cms/backoffice/modal';
 import { UmbArrayState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
 
@@ -21,20 +24,23 @@ umbLocalizationManager.registerLocalization({
   general_name: 'Name',
   general_yes: 'Yes',
   general_no: 'No',
-  template_template: 'Template',
+  content_sharedAcrossCultures: 'Shared across cultures',
   ...Object.fromEntries(Object.entries(en.umbraDesktop).map(([key, value]) => [`umbraDesktop_${key}`, value])),
 } as never);
 
-type Page = { values: Array<Record<string, unknown>>; variants: Array<Record<string, unknown>>; template: unknown; documentType: unknown };
+type Page = { values: Array<Record<string, unknown>>; variants: Array<Record<string, unknown>>; documentType: unknown };
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const DOCUMENT = '80ed3b99-70f0-4e8c-8988-aa4090fb2c9f';
-const FIELDS = [...new Set(CAPTURED_NOW.values.map((v) => v.alias))].map((alias) => ({
+/** Every field of the captured page, and one that nobody filled in, which is the same in every version. */
+const FIELDS = [...new Set([...CAPTURED_NOW.values.map((v) => v.alias), 'picker'])].map((alias) => ({
   key: `p-${alias}`,
   alias,
   label: alias[0].toUpperCase() + alias.slice(1),
   variesByCulture: ['title', 'intro', 'body'].includes(alias),
   variesBySegment: false,
   dataTypeKey: `d-${alias}`,
+  group: ['title', 'intro', 'body'].includes(alias) ? 'Texts' : 'More',
+  description: alias === 'title' ? 'Shown at the top.' : undefined,
 }));
 const QUOTE = { name: 'Quote', fields: ['quote', 'by'].map((alias) => ({ key: `q-${alias}`, alias, label: `Quote ${alias}`, variesByCulture: false, variesBySegment: false, dataTypeKey: `d-q-${alias}` })) };
 
@@ -51,8 +57,14 @@ interface Setup {
   /** What was saved. */
   saved?: Page;
   dirty?: boolean;
-  /** The state of the English version. */
-  state?: string;
+  /** The languages that are live. */
+  live?: string[];
+  /** The older versions, when a test wants others than the two there are. */
+  versions?: unknown[];
+  /** The fields this person may not edit, by alias. */
+  locked?: string[];
+  /** Whether this person left the pane on Only changes. */
+  onlyChanges?: boolean;
   /** What asking for the rollback right answers, or undefined for no answer at all. */
   mayRollBack?: boolean;
   readOnly?: boolean;
@@ -74,7 +86,6 @@ const asOpen = (page: unknown): Page => ({ ...copy(page as Page), documentType: 
 async function mount(setup: Setup = {}) {
   const data = { current: asOpen(setup.data ?? CAPTURED_NOW) };
   const saved = { current: asOpen(setup.saved ?? CAPTURED_NOW) };
-  saved.current.variants.forEach((v) => (v.state = setup.state ?? 'Published'));
   const listeners = new Set<() => void>();
   const set: string[] = [];
   const editorHost = document.createElement('div');
@@ -98,7 +109,7 @@ async function mount(setup: Setup = {}) {
       },
       onChange: (l: () => void) => (listeners.add(l), () => listeners.delete(l)),
       mayView: () => true,
-      mayEdit: () => true,
+      mayEdit: (key: string) => !setup.locked?.includes(key.slice(2)),
       isReadOnly: () => !!setup.readOnly,
       host: editorHost,
     },
@@ -108,8 +119,13 @@ async function mount(setup: Setup = {}) {
     (w) => w.id,
   );
   const asked: string[] = [];
+  const anna = { key: 'anna', name: 'Anna de Vries', avatars: [] };
+  const server = { live: setup.live ?? ['en-US', 'nl-NL'], page: CAPTURED_NOW as unknown, publishedBy: anna };
   const repository = {
-    published: async () => (asked.push('published'), toComparable(CAPTURED_NOW)),
+    published: async () => {
+      asked.push('published');
+      return server.live.length ? { page: toComparable(server.page), since: new Map(server.live.map((culture) => [culture, '2026-12-20T09:12:00Z'])) } : undefined;
+    },
     version: async (id: string) => {
       asked.push(id);
       if (id === 'gone') throw new UmbraDesktopVersionGone();
@@ -118,16 +134,16 @@ async function mount(setup: Setup = {}) {
     versions: async () => {
       asked.push('versions');
       return {
-        items: [
-          { id: 'v1', date: '2026-12-12T14:20:00Z', user: 'Anna de Vries' },
-          { id: 'gone', date: '2026-12-03T09:05:00Z', user: 'Tom Bakker' },
+        items: setup.versions ?? [
+          { id: 'v1', date: '2026-12-12T14:20:00Z', user: anna },
+          { id: 'gone', date: '2026-12-03T09:05:00Z', user: { key: 'tom', name: 'Tom Bakker', avatars: [] } },
         ],
+        publishedBy: server.publishedBy,
         more: false,
       };
     },
     languageNames: async () => new Map([['en-US', 'English'], ['nl-NL', 'Dutch']]),
-    templateName: async () => 'Home page',
-    fileExists: async (src: string) => !src.includes('gone'),
+    fileExists: async () => true,
   };
   publishRealm(window, {
     UmbModalToken: {},
@@ -145,9 +161,13 @@ async function mount(setup: Setup = {}) {
     getWindows: () => windows.getValue(),
     subjectsOf: () => [subject],
     onSubjectsChanged: () => () => undefined,
+    focus: () => undefined,
     getHostElement: () => wrapper,
   } as never);
   manager.hostConnected();
+  const events = new Subject<unknown>();
+  const serverEvents = new UmbContextProvider(wrapper, UMB_MANAGEMENT_API_SERVER_EVENT_CONTEXT, { events, getHostElement: () => wrapper } as never);
+  serverEvents.hostConnected();
   const questions: unknown[] = [];
   const modals = new UmbContextProvider(wrapper, UMB_MODAL_MANAGER_CONTEXT, {
     open: (_host: unknown, _token: unknown, args: unknown) => {
@@ -159,16 +179,19 @@ async function mount(setup: Setup = {}) {
   modals.hostConnected();
 
   const user = new UmbContextProvider(wrapper, UMB_CURRENT_USER_CONTEXT, {
-    currentUser: new UmbObjectState({ fallbackPermissions: ['Umb.Document.PropertyValue.Read'], permissions: setup.fieldRights ?? [] }).asObservable(),
+    currentUser: new UmbObjectState({ unique: 'me', fallbackPermissions: ['Umb.Document.PropertyValue.Read'], permissions: setup.fieldRights ?? [] }).asObservable(),
     getHostElement: () => wrapper,
   } as never);
   user.hostConnected();
+  const only = new UmbObjectState<boolean>(!!setup.onlyChanges);
   const settings = new UmbContextProvider(wrapper, UMBRADESKTOP_SETTINGS_CONTEXT, {
     locale: new UmbObjectState({}).asObservable(),
-    formatDateTime: setup.dates,
+    formatDateTime: setup.dates ?? ((date: Date, options: Intl.DateTimeFormatOptions) => date.toLocaleString('en-US', options)),
+    compareOnlyChanges: only.asObservable(),
+    setCompareOnlyChanges: (value: boolean) => only.setValue(value),
     getHostElement: () => wrapper,
   } as never);
-  if (setup.dates) settings.hostConnected();
+  settings.hostConnected();
 
   const pane = document.createElement('umbradesktop-compare') as UmbraDesktopCompareElement;
   pane.ownerId = 'w1';
@@ -191,8 +214,10 @@ async function mount(setup: Setup = {}) {
     modals.hostDisconnected();
     user.hostDisconnected();
     settings.hostDisconnected();
+    serverEvents.hostDisconnected();
   });
-  await until(() => !!pane.shadowRoot!.querySelector('.row, .none, .message'));
+  await until(() => !!pane.shadowRoot!.querySelector('.row, .full'));
+  await settle(pane);
   return {
     pane,
     set,
@@ -201,6 +226,14 @@ async function mount(setup: Setup = {}) {
     windows,
     data,
     saved,
+    server,
+    only,
+    editorHost,
+    /** Tell the desktop that a page was published, as the server does. */
+    async publish(unique = DOCUMENT, eventType = 'Published') {
+      events.next({ eventSource: 'Umbraco:CMS:Document', eventType, key: unique });
+      await settle(pane);
+    },
     /** Change what the editor holds, as typing does. */
     type(alias: string, value: unknown) {
       data.current = copy(data.current);
@@ -208,10 +241,13 @@ async function mount(setup: Setup = {}) {
       listeners.forEach((l) => l());
     },
     /** Choose from the list. */
-    async choose(value: string) {
-      const select = pane.shadowRoot!.querySelector('uui-select') as HTMLElement & { value: string };
-      select.value = value;
-      select.dispatchEvent(new Event('change'));
+    async choose(id: string) {
+      pane.shadowRoot!.querySelector<HTMLElement>(`.option[data-version="${id}"]`)!.click();
+      await settle(pane);
+    },
+    /** Press a button of one field, by its label. */
+    async press(label: string, kind: 'restore' | 'show') {
+      row(pane, label).querySelector<HTMLElement>(`.${kind}`)!.click();
       await settle(pane);
     },
   };
@@ -236,40 +272,103 @@ function text(node: Node): string {
   return [...(root ? [root] : []), ...node.childNodes].map(text).join(' ').replace(/\s+/g, ' ').trim();
 }
 
-const labels = (pane: UmbraDesktopCompareElement) => [...pane.shadowRoot!.querySelectorAll('.row:not(.same-row) .label')].map((l) => l.textContent!.trim());
-const options = (pane: UmbraDesktopCompareElement) =>
-  (pane.shadowRoot!.querySelector('uui-select') as unknown as { options: Array<{ name: string; value: string; selected?: boolean; group?: string; disabled?: boolean }> }).options;
-const button = (pane: UmbraDesktopCompareElement) => pane.shadowRoot!.querySelector<HTMLElement>('.restore');
+type Row = HTMLElement & { label: string; description?: string };
+const rows = (pane: UmbraDesktopCompareElement) => [...pane.shadowRoot!.querySelectorAll<Row>('.row')];
+const labelOf = (row: Row) => row.label.replace('#general_name', 'Name');
+const row = (pane: UmbraDesktopCompareElement, label: string) => rows(pane).find((r) => labelOf(r) === label)!;
+/** The fields on screen, by label. */
+const labels = (pane: UmbraDesktopCompareElement) => rows(pane).map(labelOf);
+/** The yellow ones among them. */
+const yellow = (pane: UmbraDesktopCompareElement) => rows(pane).filter((r) => r.classList.contains('differs')).map(labelOf);
+const part = (pane: UmbraDesktopCompareElement, selector: string) => pane.shadowRoot!.querySelector<HTMLElement>(selector);
+const says = (pane: UmbraDesktopCompareElement, selector: string) => (part(pane, selector) ? text(part(pane, selector)!) : undefined);
+/** What a question that was asked says. */
+const question = (asked: unknown) => {
+  const { headline, content } = (asked as { data: { headline: string; content: unknown } }).data;
+  const box = document.createElement('div');
+  render(html`${content}`, box);
+  return `${headline} ${text(box)}`;
+};
+const OLD_DIFFERS = ['Name', 'Title', 'Intro', 'Body', 'Image', 'Blocks', 'Grid', 'Tags', 'Toggle', 'Date', 'Number', 'Link'];
 
-describe('the Compare pane', () => {
-  it('opens on the published version', async () => {
+describe('the version on screen', () => {
+  it('opens on the published version, and says since when it is live', async () => {
     const { pane } = await mount();
-    expect(options(pane).find((o) => o.selected)?.value).to.equal('published');
-    expect(text(pane)).to.contain('From what is live to what you have now').and.to.contain('No differences.');
+    expect(says(pane, '.pick')).to.contain('Published version').and.to.match(/Live since .*20/);
   });
 
-  it('opens on the last saved version when the page was never published, and offers no published one', async () => {
-    const { pane } = await mount({ state: 'Draft' });
-    expect(options(pane).find((o) => o.selected)?.value).to.equal('last-save');
-    expect(options(pane).map((o) => o.value)).to.not.include('published');
-  });
-
-  it('lists the older versions by date and name, and says when Umbraco keeps one', async () => {
+  it('lists the published version, and under Version history the older ones by date and name', async () => {
     const { pane } = await mount();
-    const older = options(pane).filter((o) => o.group === 'Older versions');
-    expect(older[0].name).to.contain('December').and.to.contain('Anna de Vries');
-    expect(older.some((o) => o.name === 'Umbraco keeps a version each time the page is published.' && o.disabled)).to.equal(true);
+    const options = [...pane.shadowRoot!.querySelectorAll('.option')].map(text);
+    expect(options).to.have.length(3);
+    expect(options[0]).to.contain('Published version');
+    expect(options[1]).to.contain('December').and.to.contain('Anna de Vries');
+    expect(says(pane, '.group')).to.contain('Version history').and.to.contain('Earlier published versions');
   });
 
-  it('shows a row for each field that differs, by its own label, and marks the shared ones', async () => {
+  it('calls today by its name, with a capital where it starts the line', async () => {
+    const { pane, choose } = await mount({ versions: [{ id: 'now', date: new Date().toISOString() }] });
+    await choose('now');
+    expect(says(pane, '.pick small')).to.match(/^Today, /);
+    expect(says(pane, '.option[data-version="now"]')).to.match(/Today, /);
+  });
+
+  it('names the older version it shows', async () => {
+    const { pane, choose } = await mount({ dates: (date) => `<${date.getMonth() + 1}-${date.getDate()}>` });
+    await choose('v1');
+    expect(says(pane, '.pick')).to.contain('Older version').and.to.contain('<12-12>, Anna de Vries');
+  });
+
+  it('opens on the newest older version in a language that is not live', async () => {
+    const { pane } = await mount({ live: ['nl-NL'] });
+    expect(says(pane, '.pick')).to.contain('Older version');
+    expect(part(pane, '.option[data-version="published"]')).to.equal(null);
+  });
+
+  it('says there is nothing to compare with when this language was never published', async () => {
+    const { pane } = await mount({ live: ['nl-NL'], versions: [] });
+    expect(says(pane, '.full')).to.contain('Nothing to compare with yet').and.to.contain('in English');
+    expect(part(pane, '.pick')).to.equal(null);
+  });
+
+  it('says so when a version no longer exists, reads the list again, and keeps the way to another', async () => {
+    const { pane, asked, choose } = await mount();
+    const lists = asked.filter((a) => a === 'versions').length;
+    await choose('gone');
+    expect(says(pane, '.full')).to.contain('This version no longer exists').and.to.contain('Choose another one');
+    expect(asked.filter((a) => a === 'versions').length).to.equal(lists + 1);
+    await choose('v1');
+    expect(labels(pane)).to.include('Title');
+  });
+});
+
+describe('what the pane shows', () => {
+  it('opens on the whole version, in the order and the groups of the page, with what differs in yellow', async () => {
     const { pane, choose } = await mount();
     await choose('v1');
-    expect(labels(pane)).to.deep.equal(['Name', 'Title', 'Intro', 'Body', 'Image', 'Blocks', 'Grid', 'Tags', 'Toggle', 'Date', 'Number', 'Link']);
-    const row = (label: string) => [...pane.shadowRoot!.querySelectorAll('.row')].find((r) => r.querySelector('.label')?.textContent?.trim() === label)!;
-    expect(text(row('Image'))).to.contain('All languages');
-    expect(text(row('Title'))).to.not.contain('All languages');
-    expect(text(row('Toggle'))).to.contain('No').and.to.contain('Yes');
-    expect(text(row('Blocks'))).to.contain('Quote').and.to.contain('Added').and.to.contain('Quote quote');
+    expect(labels(pane)).to.have.length(FIELDS.length + 1);
+    expect(yellow(pane)).to.deep.equal(OLD_DIFFERS);
+    const boxes = [...pane.shadowRoot!.querySelectorAll<HTMLElement & { headline: string | null }>('uui-box')];
+    expect(boxes.map((box) => box.headline || '')).to.deep.equal(['', 'Texts', 'More']);
+    expect(text(pane), 'nothing of yours').to.contain('Different: sale').and.to.not.contain('deals');
+  });
+
+  it('hands the label and the description to the layout Umbraco draws its fields in', async () => {
+    const { pane } = await mount();
+    expect(row(pane, 'Title').localName).to.equal('umb-property-layout');
+    expect(row(pane, 'Title').description).to.equal('Shown at the top.');
+  });
+
+  it('says which fields all languages share, in the words of Umbraco', async () => {
+    const { pane } = await mount();
+    expect(text(row(pane, 'Image'))).to.contain('Shared across cultures');
+    expect(text(row(pane, 'Title'))).to.not.contain('Shared across cultures');
+  });
+
+  it('says in words too which fields differ', async () => {
+    const { pane, choose } = await mount();
+    await choose('v1');
+    expect(text(row(pane, 'Tags'))).to.contain('Different in your editor');
   });
 
   it('never shows a key or stored data', async () => {
@@ -278,59 +377,55 @@ describe('the Compare pane', () => {
     expect(text(pane)).to.not.match(/[0-9a-f]{8}-[0-9a-f]{4}|[{}]|<p>|contentData/);
   });
 
-  it('writes dates the way this person set on the desktop, in the list and in the rows', async () => {
-    const { pane, choose } = await mount({ dates: (date) => `<${date.getMonth() + 1}-${date.getDate()}>` });
+  it('leaves the fields that differ with Only changes, and remembers that for this person', async () => {
+    const { pane, choose, only } = await mount();
     await choose('v1');
-    expect(options(pane).find((o) => o.value === 'v1')!.name).to.equal('<12-12>, Anna de Vries');
-    expect(text(pane)).to.contain('Added: <12-29>');
-  });
-
-  it('leaves out a field in a block that this person may not see', async () => {
-    const { pane, choose } = await mount({ fieldRights: [{ propertyType: { unique: 'q-quote' }, verbs: [] }] });
-    await choose('v1');
-    expect(text(pane)).to.contain('Quote').and.to.contain('Changed').and.to.not.contain('love this shop');
-  });
-
-  it('follows what is typed, shortly after', async () => {
-    const { pane, type } = await mount();
-    type('title', 'Something else');
+    const toggle = part(pane, '.only') as HTMLInputElement;
+    expect((toggle as unknown as { label: string }).label).to.equal('Only changes (12)');
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
     await settle(pane);
-    expect(labels(pane)).to.deep.equal(['Title']);
-    expect(text(pane)).to.contain('Something else');
+    expect(labels(pane)).to.deep.equal(OLD_DIFFERS);
+    expect(only.getValue()).to.equal(true);
+    const next = await mount({ onlyChanges: true });
+    await next.choose('v1');
+    expect(labels(next.pane)).to.deep.equal(OLD_DIFFERS);
   });
 
-  it('compares with the last save, unsaved changes included', async () => {
-    const { pane, choose, type } = await mount({ dirty: true });
-    type('number', 99);
-    await choose('last-save');
-    expect(labels(pane)).to.deep.equal(['Number']);
+  it('fills the pane with No differences when there are none to show, for the language it is about', async () => {
+    const { pane } = await mount({ onlyChanges: true });
+    expect(says(pane, '.full')).to.equal('No differences in English Your editor is exactly what visitors see now.');
   });
 
-  it('counts the fields that are the same, and opens them', async () => {
+  it('says it above the fields when the whole version is shown', async () => {
     const { pane, type } = await mount();
+    expect(says(pane, '.equal')).to.contain('No differences in English');
+    expect(labels(pane)).to.include('Title');
     type('title', 'x');
     await settle(pane);
-    const same = pane.shadowRoot!.querySelector<HTMLElement>('.same')!;
-    // Ten other fields, the name and the template.
-    expect(text(same)).to.contain('12 fields are the same');
-    expect(pane.shadowRoot!.querySelectorAll('.same-row')).to.have.length(0);
-    same.click();
-    await pane.updateComplete;
-    expect(pane.shadowRoot!.querySelectorAll('.same-row')).to.have.length(12);
-    expect(text(pane)).to.contain('Starts on Monday, until July.');
+    expect(part(pane, '.equal')).to.equal(null);
   });
 
-  it('says which other language differs, shows it, and leads back', async () => {
-    const { pane, choose } = await mount();
-    await choose('v1');
-    const other = pane.shadowRoot!.querySelector<HTMLElement>('.other-variant')!;
-    expect(text(other)).to.equal('Dutch also differs');
-    other.click();
+  it('puts a value whose field has left the page apart, without anything to press', async () => {
+    const page = copy(CAPTURED_NOW as unknown as Page);
+    page.values.push({ alias: 'old_field', editorAlias: 'Umbraco.TextBox', culture: null, segment: null, value: 'kept' });
+    const { pane, server, publish } = await mount({ mayRollBack: true });
+    server.page = page;
+    await publish();
+    const boxes = [...pane.shadowRoot!.querySelectorAll<HTMLElement & { headline: string }>('uui-box')];
+    expect(boxes[boxes.length - 1].headline).to.equal('No longer on the page');
+    expect(row(pane, 'old_field').querySelectorAll('button')).to.have.length(0);
+  });
+});
+
+describe('what the pane follows', () => {
+  it('follows what is typed, shortly after, without fetching anything', async () => {
+    const { pane, type, asked } = await mount();
+    const before = asked.length;
+    type('title', 'Something else');
     await settle(pane);
-    expect(text(pane)).to.contain('Zomerdeals').and.to.not.contain('Summer');
-    pane.shadowRoot!.querySelector<HTMLElement>('.back')!.click();
-    await settle(pane);
-    expect(text(pane)).to.contain('Summer');
+    expect(yellow(pane)).to.deep.equal(['Title']);
+    expect(asked.length).to.equal(before);
   });
 
   it('follows the editor to another language', async () => {
@@ -338,147 +433,164 @@ describe('the Compare pane', () => {
     await choose('v1');
     windows.updateOne('w1', { location: `/umbraco/section/content/workspace/document/edit/${DOCUMENT}/nl-NL` });
     await settle(pane);
-    expect(text(pane)).to.contain('Zomerdeals');
+    expect(text(row(pane, 'Title'))).to.contain('Zomer');
   });
 
-  it('fetches the other version again after a save, and not while typing', async () => {
-    const { pane, asked, type, windows } = await mount();
+  it('fetches again after a save in the window', async () => {
+    const { pane, asked, windows } = await mount();
     const before = asked.length;
-    type('title', 'x');
-    await settle(pane);
-    expect(asked.length).to.equal(before);
     windows.updateOne('w1', { saves: 1 });
     await settle(pane);
     expect(asked.slice(before)).to.include('published').and.to.include('versions');
   });
 
-  it('says so when a version no longer exists, and reads the list again', async () => {
-    const { pane, asked, choose } = await mount();
-    const lists = asked.filter((a) => a === 'versions').length;
-    await choose('gone');
-    expect(text(pane)).to.contain('This version no longer exists.');
-    expect(asked.filter((a) => a === 'versions').length).to.equal(lists + 1);
+  it('moves to what somebody else published at once, unsaved changes or not, and says who it was', async () => {
+    const { pane, server, publish } = await mount({ dirty: true });
+    const page = copy(CAPTURED_NOW as unknown as Page);
+    page.values.find((v) => v.alias === 'title' && v.culture === 'en-US')!.value = 'By Tom';
+    server.page = page;
+    server.publishedBy = { key: 'tom', name: 'Tom Bakker', avatars: [] };
+    await publish();
+    expect(text(row(pane, 'Title'))).to.contain('By Tom');
+    expect(says(pane, '.notice')).to.contain('Tom Bakker just published this page.').and.to.contain('You now see that version.');
+    // A second time, which the window's own "changed elsewhere" does not say again.
+    page.values.find((v) => v.alias === 'title' && v.culture === 'en-US')!.value = 'By Tom again';
+    await publish();
+    expect(text(row(pane, 'Title'))).to.contain('By Tom again');
+  });
+
+  it('says nothing about a publish of your own, or of another page', async () => {
+    const { pane, server, publish, asked } = await mount();
+    server.publishedBy = { key: 'me', name: 'Me', avatars: [] };
+    await publish();
+    expect(part(pane, '.notice')).to.equal(null);
+    const before = asked.length;
+    await publish('another-page');
+    expect(asked.length).to.equal(before);
+  });
+
+  it('keeps an older version on screen when somebody publishes, and lets the message be closed', async () => {
+    const { pane, choose, server, publish } = await mount();
+    await choose('v1');
+    server.publishedBy = { key: 'tom', name: 'Tom Bakker', avatars: [] };
+    await publish();
+    expect(says(pane, '.pick')).to.contain('Older version');
+    expect(says(pane, '.notice')).to.contain('Tom Bakker just published this page.').and.to.not.contain('You now see');
+    part(pane, '.notice .close')!.click();
+    await settle(pane);
+    expect(part(pane, '.notice')).to.equal(null);
+  });
+
+  it('leaves the published version when the page is taken offline', async () => {
+    const { pane, server, publish } = await mount();
+    server.live = [];
+    await publish(DOCUMENT, 'Unpublished');
+    expect(says(pane, '.notice')).to.contain('This page was just taken offline.');
+    expect(says(pane, '.pick')).to.contain('Older version');
   });
 });
 
-describe('values in their own editors', () => {
-  before(() => {
-    customElements.define(
-      'umbradesktop-test-shown-editor',
-      class extends HTMLElement {
-        set value(value: unknown) {
-          this.textContent = `editor(${JSON.stringify(value)})`;
-        }
-      },
-    );
-    umbExtensionsRegistry.register({
-      type: 'propertyEditorUi',
-      alias: 'Test.Shown',
-      name: 'Shown',
-      elementName: 'umbradesktop-test-shown-editor',
-      meta: { label: 'x', icon: 'x', group: 'x', supportsReadOnly: true },
-    } as never);
-  });
-  const row = (pane: UmbraDesktopCompareElement, label: string) =>
-    text([...pane.shadowRoot!.querySelectorAll('.row')].find((r) => r.querySelector('.label')?.textContent?.trim() === label)!);
-
-  it('shows the older value in its editor, and leaves the new one to the page beside it', async () => {
-    const { pane, choose } = await mount({ editors: { number: 'Test.Shown', tags: 'Test.Shown' } });
-    await choose('v1');
-    expect(row(pane, 'Number')).to.contain('Before').and.to.contain('editor(5)').and.to.not.contain('editor(7)');
-    expect(row(pane, 'Tags')).to.contain('editor(["summer","beach"])');
-  });
-
-  it('shows both in a language that is not the one in the page', async () => {
-    const { pane, choose } = await mount({ editors: { number: 'Test.Shown' } });
-    await choose('v1');
-    pane.shadowRoot!.querySelector<HTMLElement>('.other-variant')!.click();
-    await settle(pane);
-    expect(row(pane, 'Number')).to.contain('Before').and.to.contain('editor(5)').and.to.contain('Now').and.to.contain('editor(7)');
-  });
-
-  it('shows both for a field in a block, which the page only shows when that block is opened', async () => {
-    const { pane, choose } = await mount({ editors: { 'q-quote': 'Test.Shown' } });
-    await choose('v1');
-    expect(row(pane, 'Blocks')).to.contain('editor("We love this shop")').and.to.contain('editor("I love this shop")');
-  });
-
-  it('says so when an uploaded file of the other version is gone', async () => {
-    const upload = (src: string) => {
-      const page = copy(CAPTURED_NOW as unknown as Page);
-      page.values.find((v) => v.alias === 'number')!.value = { src };
-      return page;
-    };
-    const { pane, choose } = await mount({ saved: upload('/media/x/gone-file.pdf'), data: upload('/media/y/new.pdf') });
-    await choose('last-save');
-    await settle(pane);
-    expect(row(pane, 'Number')).to.contain('The file "gone-file.pdf" no longer exists.');
-  });
-
-  it('says empty rather than drawing an empty editor', async () => {
-    const { pane, choose, type } = await mount({ editors: { number: 'Test.Shown' }, saved: { ...copy(CAPTURED_NOW as unknown as Page), values: copy(CAPTURED_NOW.values).filter((v) => v.alias !== 'number') as never } });
-    type('number', 8);
-    await choose('last-save');
-    expect(row(pane, 'Number')).to.equal('Number All languages Before Empty');
-  });
-
-  it('shows the fields that are the same in their editors too, text included', async () => {
-    const { pane, type } = await mount({ editors: { intro: 'Test.Shown' } });
-    type('title', 'x');
-    await settle(pane);
-    pane.shadowRoot!.querySelector<HTMLElement>('.same')!.click();
-    await settle(pane);
-    expect(row(pane, 'Intro')).to.equal('Intro editor("Starts on Monday, until July.")');
-  });
-});
-
-describe('restoring from the pane', () => {
-  it('has no button until the page says yes', async () => {
+describe('restoring one field', () => {
+  it('offers it only where the field differs, and only to somebody who may', async () => {
     const silent = await mount();
     await silent.choose('v1');
-    expect(button(silent.pane)).to.equal(null);
-    const yes = await mount({ mayRollBack: true });
-    await yes.choose('v1');
-    expect(text(button(yes.pane)!)).to.contain('Restore this version');
-  });
-
-  it('has no button for the last save, or where this person may not edit', async () => {
-    const lastSave = await mount({ mayRollBack: true });
-    await lastSave.choose('last-save');
-    expect(button(lastSave.pane)).to.equal(null);
+    expect(silent.pane.shadowRoot!.querySelectorAll('.restore')).to.have.length(0);
+    const { pane, choose } = await mount({ mayRollBack: true, locked: ['image'] });
+    await choose('v1');
+    expect(row(pane, 'Title').querySelectorAll('.restore')).to.have.length(1);
+    expect(row(pane, 'Image').querySelectorAll('.restore'), 'one this person may not edit').to.have.length(0);
+    expect(row(pane, 'Picker').querySelectorAll('.restore'), 'one that is the same').to.have.length(0);
     const readOnly = await mount({ mayRollBack: true, readOnly: true });
     await readOnly.choose('v1');
-    expect(button(readOnly.pane)).to.equal(null);
+    expect(readOnly.pane.shadowRoot!.querySelectorAll('.restore, .restore-all')).to.have.length(0);
   });
 
-  it('calls it going back when it is the published version', async () => {
-    const { pane, type } = await mount({ mayRollBack: true });
-    type('title', 'x');
-    await settle(pane);
-    expect(text(button(pane)!)).to.contain('Go back to the published version');
-  });
-
-  it('fills the editor, says so, and has nothing left to show', async () => {
-    const { pane, set, choose, questions } = await mount({ mayRollBack: true });
+  it('puts the whole value in the editor at once when nothing of yours is lost, and says what to do next', async () => {
+    const { pane, set, choose, press, questions, type } = await mount({ mayRollBack: true, dirty: true });
     await choose('v1');
-    button(pane)!.click();
+    type('number', 99);
     await settle(pane);
-    expect(set).to.deep.equal(['name', 'title', 'intro', 'body', 'image', 'blocks', 'grid', 'tags', 'toggle', 'date', 'number', 'link']);
+    await press('Tags', 'restore');
+    expect(set).to.deep.equal(['tags']);
     expect(questions).to.have.length(0);
-    expect(text(pane)).to.contain('Restored in your editor. Save to keep it.').and.to.contain('No differences.');
+    expect(says(pane, '.notice')).to.contain('Tags is restored in your editor.').and.to.contain('Save the page to keep it.');
+    expect(yellow(pane)).to.not.include('Tags');
   });
 
-  it('asks first when there are unsaved changes, and does nothing on a no', async () => {
+  it('asks first when that field was changed and not saved', async () => {
     const no = await mount({ mayRollBack: true, dirty: true, answer: false });
-    await no.choose('v1');
-    button(no.pane)!.click();
+    no.type('title', 'Mine');
     await settle(no.pane);
-    expect(no.questions).to.have.length(1);
+    await no.press('Title', 'restore');
+    expect(question(no.questions[0])).to.contain('Replace your unsaved change?').and.to.contain('You changed Title and did not save it yet.');
     expect(no.set).to.deep.equal([]);
     const yes = await mount({ mayRollBack: true, dirty: true, answer: true });
-    await yes.choose('v1');
-    button(yes.pane)!.click();
+    yes.type('title', 'Mine');
     await settle(yes.pane);
-    expect(yes.set).to.include('title');
+    await yes.press('Title', 'restore');
+    expect(yes.set).to.deep.equal(['title']);
+  });
+
+  it('shows a name with markup in it as text in the question', async () => {
+    const { pane, type, press, questions } = await mount({ mayRollBack: true, dirty: true });
+    const field = FIELDS.find((f) => f.alias === 'title')!;
+    const label = field.label;
+    field.label = HOSTILE_NAME;
+    undo.push(() => (field.label = label));
+    type('title', 'Mine');
+    await settle(pane);
+    await press(HOSTILE_NAME, 'restore');
+    expectNameShownAsText((questions[0] as { data: { content: unknown } }).data.content, HOSTILE_NAME);
+  });
+});
+
+describe('restoring everything', () => {
+  it('always asks, naming the fields, what is not saved and what changes in every language', async () => {
+    const { pane, choose, questions, type, set } = await mount({ mayRollBack: true, dirty: true, answer: false, locked: ['date'] });
+    await choose('v1');
+    type('number', 99);
+    await settle(pane);
+    part(pane, '.restore-all')!.click();
+    await settle(pane);
+    const asked = question(questions[0]);
+    expect(asked).to.contain('Restore 11 fields?').and.to.contain('Name, Title, Intro');
+    expect(asked).to.contain('Your unsaved changes in Number are lost.');
+    expect(asked).to.match(/These change in all languages: Image, .*Link/);
+    expect(asked).to.contain('because you may not edit them: Date.');
+    expect(set).to.deep.equal([]);
+  });
+
+  it('fills the editor, says how many, and has nothing left that differs', async () => {
+    const { pane, set, choose } = await mount({ mayRollBack: true, answer: true });
+    await choose('v1');
+    part(pane, '.restore-all')!.click();
+    await settle(pane);
+    expect(set).to.deep.equal(['name', 'title', 'intro', 'body', 'image', 'blocks', 'grid', 'tags', 'toggle', 'date', 'number', 'link']);
+    expect(says(pane, '.notice')).to.contain('12 fields are restored in your editor.');
+    expect(yellow(pane)).to.deep.equal([]);
+    expect(part(pane, '.restore-all')).to.equal(null);
+  });
+
+  it('stops saying it once the page is saved', async () => {
+    const { pane, choose, press, windows } = await mount({ mayRollBack: true, dirty: true });
+    await choose('v1');
+    await press('Tags', 'restore');
+    windows.updateOne('w1', { dirty: false, saves: 1 });
+    await settle(pane);
+    expect(part(pane, '.notice')).to.equal(null);
+  });
+});
+
+describe('Show in editor', () => {
+  it('lights the field up in the page, and says so when it is not there', async () => {
+    const { pane, press, editorHost } = await mount();
+    const field = document.createElement('umb-content-workspace-property');
+    field.setAttribute('alias', 'number');
+    let lit = 0;
+    field.animate = (() => (lit += 1)) as never;
+    editorHost.append(field);
+    await press('Number', 'show');
+    expect(lit).to.equal(1);
+    expect(part(pane, '.notice')).to.equal(null);
   });
 });

@@ -1,14 +1,44 @@
 import { toComparable } from './field-diff';
+import { isLiveState } from './live';
 import type { UmbraDesktopComparable } from './types';
 import { UmbControllerBase } from '@umbraco-cms/backoffice/class-api';
 import { DocumentService, DocumentVersionService } from '@umbraco-cms/backoffice/external/backend-api';
 import { UmbLanguageItemRepository } from '@umbraco-cms/backoffice/language';
 import { UmbApiError, tryExecute } from '@umbraco-cms/backoffice/resources';
-import { UmbTemplateItemRepository } from '@umbraco-cms/backoffice/template';
 import { UmbUserItemRepository } from '@umbraco-cms/backoffice/user';
 
 /** How many versions are asked for at a time, which is what Umbraco gives when nobody says. */
 const VERSIONS_PER_REQUEST = 100;
+
+/** Somebody who made or published a version. */
+export interface UmbraDesktopVersionUser {
+  /** Their key. */
+  key: string;
+  /** Their name. */
+  name: string;
+  /** Their picture in the sizes Umbraco made of it, smallest first. Empty without one. */
+  avatars: ReadonlyArray<string>;
+}
+
+/** What is live of a page. */
+export interface UmbraDesktopLivePage {
+  /** The page as it is live. */
+  page: UmbraDesktopComparable;
+  /** Since when, for each language that is live. A page without languages has the one entry `null`. */
+  since: ReadonlyMap<string | null, string>;
+}
+
+/** A part of the list of versions. */
+export interface UmbraDesktopVersionList {
+  /** The older versions, newest first. */
+  items: UmbraDesktopVersionItem[];
+  /** Who published what is live now, when the list says. */
+  publishedBy?: UmbraDesktopVersionUser;
+  /** Whether there are more. */
+  more: boolean;
+  /** How many to skip to get those. */
+  next: number;
+}
 
 /** One older version, as the list names it. */
 export interface UmbraDesktopVersionItem {
@@ -17,17 +47,31 @@ export interface UmbraDesktopVersionItem {
   /** When it was made. */
   date: string;
   /** Who made it, or undefined for a user that is gone. */
-  user?: string;
+  user?: UmbraDesktopVersionUser;
 }
 
 /** A version that was in the list and is not there any more: Umbraco can clean up old ones. */
 export class UmbraDesktopVersionGone extends Error {}
 
+/**
+ * Since when each language of a page is live, from the server's answer.
+ * @param published The answer.
+ * @returns The dates by language. A language that is not live is left out.
+ */
+function liveSince(published: unknown): Map<string | null, string> {
+  const variants = (published as { variants?: ReadonlyArray<{ culture?: string | null; segment?: string | null; state?: string; publishDate?: string | null }> })
+    .variants;
+  return new Map(
+    (variants ?? []).flatMap(({ culture, segment, state, publishDate }) =>
+      !segment && isLiveState(state) ? [[culture ?? null, publishDate ?? ''] as const] : [],
+    ),
+  );
+}
+
 /** Everything Compare asks the server. */
 export class UmbraDesktopCompareRepository extends UmbControllerBase {
   #users = new UmbUserItemRepository(this);
   #languages = new UmbLanguageItemRepository(this);
-  #templates = new UmbTemplateItemRepository(this);
 
   /**
    * What is live.
@@ -36,86 +80,100 @@ export class UmbraDesktopCompareRepository extends UmbControllerBase {
    * language is published, that version also holds the drafts of the others, which would then show as
    * live (design §4).
    *
-   * Its template is only believed when it names one. Umbraco leaves it out for every page it reads on
-   * its own (`DocumentRepository.MapDtoToContent` never sets `PublishTemplateId`, at 17.6.0), and "no
-   * template" would then be a difference nobody made.
+   * The answer also says which languages are live, and is asked rather than the open editor: that one
+   * does not hear of a publish it did not do itself.
    * @param unique The document.
-   * @returns The published version.
+   * @returns What is live, or undefined when nothing is.
    */
-  async published(unique: string): Promise<UmbraDesktopComparable> {
-    const page = await this.#page(DocumentService.getDocumentByIdPublished({ path: { id: unique } }));
-    return { ...page, template: page.template ?? undefined };
+  async published(unique: string): Promise<UmbraDesktopLivePage | undefined> {
+    try {
+      const data = await this.#page(DocumentService.getDocumentByIdPublished({ path: { id: unique } }));
+      return { page: toComparable(data), since: liveSince(data) };
+    } catch (error) {
+      if (error instanceof UmbraDesktopVersionGone) return undefined;
+      throw error;
+    }
   }
 
   /**
    * One older version.
    * @param id Its key.
-   * @returns The version. Its template is not in the answer.
+   * @returns The version.
    */
   async version(id: string): Promise<UmbraDesktopComparable> {
-    return this.#page(DocumentVersionService.getDocumentVersionById({ path: { id } }));
+    return toComparable(await this.#page(DocumentVersionService.getDocumentVersionById({ path: { id } })));
   }
 
   /**
-   * Read a page out of an answer. Without a notification of Umbraco's own: the pane says what happened.
+   * Wait for an answer that is a page. Without a notification of Umbraco's own: the pane says what happened.
    * @param request The request.
    * @returns The page. Rejects with {@link UmbraDesktopVersionGone} when it does not exist.
    */
-  async #page(request: Promise<{ data: unknown }>): Promise<UmbraDesktopComparable> {
+  async #page(request: Promise<{ data: unknown }>): Promise<unknown> {
     const { data, error } = await tryExecute(this, request, { disableNotifications: true });
     // Only asked of an error: core's check reads a property of what it is given.
     if (error && UmbApiError.isUmbApiError(error) && error.status === 404) throw new UmbraDesktopVersionGone();
     if (error || !data) throw error ?? new Error('No answer');
-    return toComparable(data);
+    return data;
   }
 
   /**
    * The older versions of a document in one language, newest first.
    *
-   * The current draft and the current published version are left out: they are in the list as the last
-   * saved and the published version, read from where they are right.
+   * The current draft and the current published version are left out. The first is what is in the editor,
+   * and the second is read from where it is right.
    * @param unique The document.
    * @param culture The language, or null for a document that has none.
    * @param skip How many were had already, the left out ones included.
-   * @returns The versions, whether there are more, and how many to skip for those.
+   * @returns That part of the list.
    */
-  async versions(
-    unique: string,
-    culture: string | null,
-    skip = 0,
-  ): Promise<{ items: UmbraDesktopVersionItem[]; more: boolean; next: number }> {
-    const { data } = await tryExecute(
-      this,
-      DocumentVersionService.getDocumentVersion({
-        query: { documentId: unique, culture: culture ?? undefined, skip, take: VERSIONS_PER_REQUEST },
-      }),
-      { disableNotifications: true },
-    );
+  async versions(unique: string, culture: string | null, skip = 0): Promise<UmbraDesktopVersionList> {
+    const data = await this.#list(unique, culture, skip, VERSIONS_PER_REQUEST);
     const items = data?.items ?? [];
     const older = items.filter((item) => !item.isCurrentDraftVersion && !item.isCurrentPublishedVersion);
-    const userKeys = [...new Set(older.map((item) => item.user.id))];
-    const users = await this.userNames(userKeys);
+    const live = items.find((item) => item.isCurrentPublishedVersion);
+    const users = await this.users([...new Set([...older, ...(live ? [live] : [])].map((item) => item.user.id))]);
     const next = skip + items.length;
     return {
-      items: older.map((item) => ({
-        id: item.id,
-        date: item.versionDate,
-        user: users.get(item.user.id),
-      })),
+      items: older.map((item) => ({ id: item.id, date: item.versionDate, user: users.get(item.user.id) })),
+      publishedBy: live && users.get(live.user.id),
       more: items.length > 0 && next < (data?.total ?? 0),
       next,
     };
   }
 
   /**
-   * The names of users.
-   * @param keys Their keys.
-   * @returns The names by key. A user that is gone is left out.
+   * Whether Umbraco keeps anything of a page besides its draft, which it does once the page has been
+   * published.
+   * @param unique The document.
+   * @returns True when it does.
    */
-  async userNames(keys: ReadonlyArray<string>): Promise<Map<string, string>> {
+  async hasOlderVersions(unique: string): Promise<boolean> {
+    return ((await this.#list(unique, null, 0, 1))?.total ?? 0) > 1;
+  }
+
+  /**
+   * Ask for a part of the list of versions.
+   * @param unique The document.
+   * @param culture The language, or null for all.
+   * @param skip Where to start.
+   * @param take How many.
+   * @returns The answer, or undefined when there was none.
+   */
+  async #list(unique: string, culture: string | null, skip: number, take: number) {
+    const query = { documentId: unique, culture: culture ?? undefined, skip, take };
+    return (await tryExecute(this, DocumentVersionService.getDocumentVersion({ query }), { disableNotifications: true })).data;
+  }
+
+  /**
+   * Look users up.
+   * @param keys Their keys.
+   * @returns The users by key. One that is gone is left out.
+   */
+  async users(keys: ReadonlyArray<string>): Promise<Map<string, UmbraDesktopVersionUser>> {
     if (!keys.length) return new Map();
     const { data } = await this.#users.requestItems([...keys]);
-    return new Map((data ?? []).map((user) => [user.unique, user.name]));
+    return new Map((data ?? []).map((user) => [user.unique, { key: user.unique, name: user.name, avatars: user.avatarUrls ?? [] }]));
   }
 
   /**
@@ -127,16 +185,6 @@ export class UmbraDesktopCompareRepository extends UmbControllerBase {
     if (!cultures.length) return new Map();
     const { data } = await this.#languages.requestItems([...cultures]);
     return new Map((data ?? []).map((language) => [language.unique, language.name]));
-  }
-
-  /**
-   * The name of a template.
-   * @param unique Its key.
-   * @returns The name, or undefined when it is gone.
-   */
-  async templateName(unique: string): Promise<string | undefined> {
-    const { data } = await this.#templates.requestItems([unique]);
-    return data?.[0]?.name;
   }
 
   /**

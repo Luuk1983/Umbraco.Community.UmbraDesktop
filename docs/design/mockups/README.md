@@ -75,3 +75,6 @@ Later mockups, one set per feature, named after the design doc they belong to:
 - **[2026-12-29-compare.html](./2026-12-29-compare.html)**: the Compare pane beside a page, with an older version,
   a colleague's save before and after combining, the list to choose from and the published version, for
   [`../2026-12-29-compare-design.md`](../2026-12-29-compare-design.md).
+- **[compare/redesign.html](./compare/redesign.html)**: the Compare pane redesigned after the first build (2026-12-31):
+  the changes or the whole older version, in Umbraco's own editors and field layout, level with the editor beside it, and
+  what it does when restoring. Built by `compare/_build/redesign.cjs`; static.

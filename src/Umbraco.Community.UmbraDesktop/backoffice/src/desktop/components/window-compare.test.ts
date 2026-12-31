@@ -10,6 +10,7 @@ import { UMBRADESKTOP_WINDOW_MANAGER_CONTEXT } from '../window-manager.context-t
 import { attachedKind } from '../window-group.js';
 import { UmbContextProvider } from '@umbraco-cms/backoffice/context-api';
 import { UmbElementControllerHost } from '@umbraco-cms/backoffice/controller-api';
+import { DocumentVersionService } from '@umbraco-cms/backoffice/external/backend-api';
 
 /**
  * The window's side of Compare (#246): it offers the button for a document that has been saved, and
@@ -22,6 +23,9 @@ const GUID = 'ca4249ed-2b23-4337-b522-63cabe5587d1';
 const EDIT = `/umbraco/section/content/workspace/document/edit/${GUID}/en-US`;
 const CREATE = `/umbraco/section/content/workspace/document/create/parent/document-root/null/${GUID}`;
 
+/** A page as last saved, of which something is live. */
+const LIVE = { variants: [{ culture: 'en-US', state: 'Published' }] };
+
 let cleanup: Array<() => void> = [];
 afterEach(() => {
   cleanup.forEach((dispose) => dispose());
@@ -29,7 +33,7 @@ afterEach(() => {
 });
 
 /** A desk with one Content window on a route, whose frame has a document workspace in it. */
-async function desk(url: string) {
+async function desk(url: string, saved: unknown = LIVE) {
   const wrapper = document.createElement('div');
   wrapper.style.cssText = 'position:fixed; left:0; top:0; width:1600px; height:900px;';
   document.body.append(wrapper);
@@ -60,7 +64,7 @@ async function desk(url: string) {
   const iframe = () => element.renderRoot.querySelector('iframe.body') as HTMLIFrameElement;
   await until(() => iframe()?.contentWindow?.location.pathname === url && iframe().contentDocument?.readyState === 'complete');
   await new Promise((resolve) => setTimeout(resolve, 50));
-  provideWorkspace(iframe());
+  provideWorkspace(iframe(), saved);
   await until(() => manager.subjectsOf(id).length > 0);
   const path = () => element.renderRoot.querySelector('umbradesktop-window-path') as UmbraDesktopWindowPathElement;
   const update = async () => {
@@ -72,14 +76,14 @@ async function desk(url: string) {
 }
 
 /** Put a document workspace in the frame, the way core announces one. */
-function provideWorkspace(iframe: HTMLIFrameElement) {
+function provideWorkspace(iframe: HTMLIFrameElement, saved: unknown) {
   const doc = iframe.contentDocument!;
   const state = (value: unknown) => ({ subscribe: (next: (v: unknown) => void) => (next(value), { unsubscribe: () => undefined }) });
   const workspace = {
     requestSubmit: () => Promise.resolve(),
     reload: () => Promise.resolve(),
     data: state({}),
-    persistedData: state({}),
+    persistedData: state(saved),
     unique: state(GUID),
     entityType: state('document'),
   };
@@ -107,6 +111,19 @@ it('offers Compare for a saved document', async function () {
   this.timeout(TIMEOUT_MS);
   const { path } = await desk(EDIT);
   expect(path().comparable).to.equal(true);
+});
+
+it('says there is nothing to compare with for a page that was never published', async function () {
+  this.timeout(TIMEOUT_MS);
+  const real = DocumentVersionService.getDocumentVersion;
+  DocumentVersionService.getDocumentVersion = (async () => ({ data: { total: 1, items: [] } })) as never;
+  cleanup.push(() => (DocumentVersionService.getDocumentVersion = real));
+  const { path, update } = await desk(EDIT, { variants: [{ culture: 'en-US', state: 'Draft' }] });
+  await until(() => path().compareNothing);
+  await update();
+  expect([path().comparable, path().compareNothing]).to.deep.equal([true, true]);
+  const live = await desk(EDIT);
+  expect(live.path().compareNothing).to.equal(false);
 });
 
 it('does not offer it for a document that has never been saved', async function () {
