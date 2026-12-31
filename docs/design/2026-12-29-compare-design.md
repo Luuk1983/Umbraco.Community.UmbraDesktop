@@ -489,7 +489,8 @@ Three things were tried on a running 17.7.1 site before anything was built.
    publishing. "Save and publish" is a save that is announced and a publish that is not, so whoever fetches what is live at that
    moment is too early. Publishing a saved page, and scheduled publishing, are not announced at all. So the package does it:
    `ServerEvents/DocumentPublishEventSender.cs` sends `Published` and `Unpublished` through Umbraco's own `IServerEventRouter`, as
-   events about documents, so they reach the people who already hear of a save. Core's backoffice knows neither type
+   events about documents, so they reach the people who already hear of a save. Later versions of 17 also check start nodes there,
+   through a call 17.6.0 does not have, so that one is looked up when the site runs (`StartNodeEventRoute.cs`). Core's backoffice knows neither type
    and leaves them alone. Measured: the pane shows the new version 0.1 seconds after the publish. Asking the server every few
    seconds was the other way, and was not chosen.
 

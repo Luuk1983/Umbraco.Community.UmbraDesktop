@@ -19,8 +19,8 @@ namespace Umbraco.Community.UmbraDesktop.ServerEvents;
 /// all of those (<c>docs/design/2026-12-29-compare-design.md</c> §14).
 /// </para>
 /// <para>
-/// The events go out as document events, so they reach exactly the people who already hear that a
-/// document was saved. Their types are this package's own: Umbraco's backoffice listens for
+/// The events go out as document events, and through <see cref="StartNodeEventRoute"/>, so they reach exactly
+/// the people who already hear that a document was saved. Their types are this package's own: Umbraco's backoffice listens for
 /// <c>Created</c>, <c>Updated</c>, <c>Trashed</c> and <c>Deleted</c>, and leaves these alone. They name the
 /// document and nothing else, so whoever hears one still has to be allowed to read it.
 /// </para>
@@ -38,6 +38,8 @@ public sealed class DocumentPublishEventSender(IServerEventRouter router) :
 
     /// <summary>The type of the event for a document, or one of its languages, that was taken offline.</summary>
     public const string UnpublishedEventType = "Unpublished";
+
+    private static readonly StartNodeEventRoute Route = new(typeof(IServerEventRouter));
 
     /// <inheritdoc />
     public Task HandleAsync(ContentPublishedNotification notification, CancellationToken cancellationToken)
@@ -57,14 +59,15 @@ public sealed class DocumentPublishEventSender(IServerEventRouter router) :
 
     private async Task AnnounceAsync(string eventType, IEnumerable<IContent> documents)
     {
-        foreach (var key in documents.Select(document => document.Key).Distinct())
+        foreach (var document in documents.DistinctBy(document => document.Key))
         {
-            await router.RouteEventAsync(new ServerEvent
+            var serverEvent = new ServerEvent
             {
                 EventType = eventType,
                 EventSource = Constants.ServerEvents.EventSource.Document,
-                Key = key,
-            });
+                Key = document.Key,
+            };
+            await Route.SendAsync(router, serverEvent, document.Path);
         }
     }
 }
