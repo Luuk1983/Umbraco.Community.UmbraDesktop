@@ -500,3 +500,96 @@ describe('the glyph for opening beside the window', () => {
     dispose();
   });
 });
+
+describe('the compare action', () => {
+  const crumbs: UmbraDesktopPathCrumb[] = [
+    { label: 'Content', href: '/umbraco/section/content', current: false, home: true },
+    { label: 'Home', href: undefined, current: true },
+  ];
+
+  it('stands beside Preview, which keeps its place at the end', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.previewable = true;
+    element.comparable = true;
+    await element.updateComplete;
+    expect([...root.querySelectorAll('.path-actions button')].map((b) => b.textContent!.trim().length > 0 && b.className.split(' ')[1])).to.deep.equal([
+      'path-compare',
+      'path-preview',
+    ]);
+    dispose();
+  });
+
+  it('is there on its own while the preview is docked, and gone while the comparison is', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.previewable = element.comparable = true;
+    element.previewDocked = true;
+    await element.updateComplete;
+    expect(root.querySelectorAll('.path-actions button')).to.have.length(1);
+    expect(!!root.querySelector('button.path-compare')).to.equal(true);
+    element.compareActive = element.compareDocked = true;
+    await element.updateComplete;
+    expect(!!root.querySelector('.path-actions')).to.equal(false);
+    dispose();
+  });
+
+  it('shows as pressed while the comparison floats, and says what it will do', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.style.setProperty('--umbradesktop-strip-button-on-background', 'rgb(1, 2, 3)');
+    element.comparable = true;
+    await element.updateComplete;
+    const button = root.querySelector('button.path-compare')!;
+    expect(button.getAttribute('aria-pressed')).to.equal('false');
+    element.compareActive = true;
+    await element.updateComplete;
+    expect(button.getAttribute('aria-pressed')).to.equal('true');
+    expect(getComputedStyle(button).backgroundColor).to.equal('rgb(1, 2, 3)');
+    dispose();
+  });
+
+  it('asks the window to open it, as a window on Shift-click', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.comparable = true;
+    await element.updateComplete;
+    const asked: boolean[] = [];
+    element.addEventListener('umbradesktop-path-compare', (e) => asked.push((e as CustomEvent<{ floating: boolean }>).detail.floating));
+    const button = root.querySelector('button.path-compare') as HTMLButtonElement;
+    button.click();
+    button.dispatchEvent(new MouseEvent('click', { shiftKey: true }));
+    expect(asked).to.deep.equal([false, true]);
+    dispose();
+  });
+
+  it('does nothing and says why while there is nothing to compare with, and can still be reached', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.comparable = true;
+    element.compareNothing = true;
+    await element.updateComplete;
+    const asked: unknown[] = [];
+    element.addEventListener('umbradesktop-path-compare', (e) => asked.push(e));
+    const button = root.querySelector('button.path-compare') as HTMLButtonElement;
+    button.click();
+    expect(asked).to.have.length(0);
+    expect(button.getAttribute('aria-disabled')).to.equal('true');
+    expect(button.title).to.contain('compareOpenNothing');
+    // A button that is really disabled cannot be reached with the keyboard, and then never says why.
+    expect(button.disabled).to.equal(false);
+    // Closing it is always possible.
+    element.compareActive = true;
+    await element.updateComplete;
+    button.click();
+    expect(asked).to.have.length(1);
+    dispose();
+  });
+
+  it('is padded and drawn as Preview is', async () => {
+    const { element, root, dispose } = await mountPath(crumbs);
+    element.previewable = element.comparable = true;
+    await element.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectEvenPadding(root.querySelector('button.path-compare')!, 'Compare');
+    const [compare, preview] = ['compare', 'preview'].map((kind) => root.querySelector(`.path-${kind}-icon`)!.getBoundingClientRect());
+    expect(compare.width).to.equal(preview.width);
+    expect(compare.top).to.equal(preview.top);
+    dispose();
+  });
+});

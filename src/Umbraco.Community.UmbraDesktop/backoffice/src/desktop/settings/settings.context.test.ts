@@ -222,6 +222,16 @@ it('switches workspace views beside the editor on and off', async () => {
   subscription.unsubscribe();
 });
 
+it('remembers whether Compare shows only the changes', async () => {
+  const context = await contextOnHost();
+  let only: boolean | undefined;
+  const subscription = context.compareOnlyChanges.subscribe((value) => (only = value));
+  expect(only, 'the whole version until somebody asks for less').to.equal(false);
+  context.setCompareOnlyChanges(true);
+  expect(only).to.equal(true);
+  subscription.unsubscribe();
+});
+
 describe('the launcher arrangement', () => {
   const LAYOUT = { groups: [{ id: 'editing', label: null, apps: ['media'] }], removed: ['profiling'], deletedGroups: [] };
 

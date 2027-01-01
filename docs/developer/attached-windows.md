@@ -70,7 +70,7 @@ import type { UmbraDesktopApp } from '../types';
 const app: UmbraDesktopApp = {
   alias: 'umbradesktop.compare',            // the kind: one of each per owner
   name: 'Compare: Home',                     // the pane header and titlebar text
-  icon: 'icon-split',
+  icon: 'icon-columns-2',
   content: {
     kind: 'element',
     element: () => import('./compare.element.js'),
@@ -213,6 +213,12 @@ Do not re-implement any of these. Each is tested, and a second copy would drift.
   pop out straight away.
 - **A slow fetch can land after a newer one.** Count your requests and drop an answer that is not
   the latest, as the preview's `#fetch` counter does.
+- **A property editor in your pane has links in it.** A picked page is one, and the desktop's router takes
+  every link click at its window, so one click replaces the desktop. `compare/values/editor.element.ts`
+  stops every click before the editor hears it.
+- **Do not set an editor up again because its value changed.** A block editor writes to its value while
+  it is being set up, and answering that hangs the page. Set the value and then the settings, only when
+  you have a new value yourself. In that order: the date editors read their value when they are set up.
 - **Umbraco will not lay out below 920px on its own.** Its app element has a minimum width of 920, so
   a backoffice page in a narrower frame is drawn at 920 and loses its right side: the Save button and
   the workspace's views. The desktop lifts that minimum in attached content only (`narrow` in
@@ -233,6 +239,23 @@ The preview is the first consumer and the one to copy from:
 | `preview/preview.element.ts` | The element: props, following the owner, fetching, resizing by kind |
 | `components/window.element.ts`, `#onPreview` | The toggle that opens and closes it |
 | `components/window-path.element.ts` | The control in the path strip, pressed while open |
+
+Compare is the second element of this kind, and the one to look at when your content reads or fills in
+the page itself rather than its address. It adds three things to the preview's pattern:
+
+| File | What it shows |
+| --- | --- |
+| `dirty-watcher.ts`, `UmbraDesktopWorkspaceEditor` | Reading what is in the editor, hearing each change, setting a field, and asking what this person may see and edit. On the owner's subject, from `manager.subjectsOf(ownerId)` |
+| `compare/compare.element.ts`, `#onSubjects` | Following the owner to a new copy of its page: a reload replaces the subject, and `manager.onSubjectsChanged` is the only thing that says so |
+| `compare/show-in-editor.ts` | Bringing something on screen in the owner's page: opening its tab by core's own marks, and scrolling the page without moving the window around it |
+| `compare/published.controller.ts` | Hearing that a document was published. Umbraco only announces a save, so the package's server code sends this one |
+| `compare/rollback-right.ts` | Asking something in the page's own terms. The function runs in the frame, published on its window by `beside/realm.entrypoint.ts` |
+| `compare/values/editor.element.ts` | One of Umbraco's property editors on the desktop page, read-only, with a value of your own |
+| `compare/values/stand-in.ts` | Putting something of your own where a block stands in a rich text, without the editor noticing |
+| `compare/tabs.ts` | Knowing which tab the owner has open, off its address |
+
+An element like this may write to the owner, because the work then sits in the owner, which guards it.
+It still holds nothing itself.
 
 Each pure file has a `.test.ts` beside it, written first. Do the same: the rules your content follows
 (when to refetch, what to show while the owner is dirty) are pure functions, and they are where the

@@ -1,4 +1,4 @@
-import type { Rect, UmbraDesktopAppSubject, UmbraDesktopPane, UmbraDesktopWindow } from '../types';
+import type { UmbraDesktopApp, Rect, UmbraDesktopAppSubject, UmbraDesktopPane, UmbraDesktopWindow } from '../types';
 import { UMBRADESKTOP_STRIP_BUTTON_PADDING, UMBRADESKTOP_STRIP_ICON_BOX } from './strip-button.js';
 import type { UmbraDesktopResizeEdges } from '../window-model';
 import { clampResizeOrigin, clampWindowPosition, isResizable, resizeRect, restoreDragPosition, windowName } from '../window-model';
@@ -78,7 +78,10 @@ import { attachedKind, dialogOf, paneTotal } from '../window-group.js';
 import { dialogApp } from '../windows/dialog-request.js';
 import { attachedPageAlias, attachedPaths, createAttachedAppApp, createAttachedPageApp, readAttachedRequest } from '../windows/attached-page.js';
 import { previewTargetFromPath, withoutWorkspaceView } from '../preview/preview-target.js';
+import type { UmbraDesktopPreviewTarget } from '../preview/preview-target.js';
 import { createPreviewApp, UMBRADESKTOP_PREVIEW_APP_ALIAS } from '../preview/preview-model.js';
+import { UmbraDesktopCompareAvailability } from '../compare/availability.controller.js';
+import { createCompareApp, UMBRADESKTOP_COMPARE_APP_ALIAS } from '../compare/compare-model.js';
 import { besideAppAlias, besideContentIds, createBesideApp } from '../beside/beside-model.js';
 import type { UmbraDesktopBesideView } from '../beside/beside-model.js';
 import { besideOfferIn, shownViewIn, watchFrameViews } from '../beside/beside-offer.js';
@@ -219,6 +222,9 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
   /** Stops watching the frame's router for the view on screen; see `#startBesideWatch`. */
   #stopBesideWatch?: () => void;
 
+  /** Stops hearing which windows show something else. */
+  #stopSubjects?: () => void;
+
   /** A pending re-read of the view on screen, so a burst of router events costs one. */
   #besideTimer?: number;
 
@@ -333,6 +339,13 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
       this.#manager = ctx ?? undefined;
       if (ctx) this.observe(ctx.dockZones, (zones) => (this._dockZones = zones ?? []), '_umbraDesktopDockZones');
       if (ctx) this.observe(ctx.windows, (list) => this.#readWindows(list), '_umbraDesktopAttachedPages');
+      // What the document is decides whether Compare has anything to do, and it arrives after the window has.
+      this.#stopSubjects?.();
+      this.#stopSubjects = ctx?.onSubjectsChanged?.((id) => {
+        if (id !== this.window?.id) return;
+        this.#compareAvailability.follow(ctx.subjectsOf(id).find((subject) => subject.entityType === 'document'));
+        this.requestUpdate();
+      });
     });
     this.consumeContext(UMBRADESKTOP_NOTIFICATION_CENTRE_CONTEXT, (ctx) => {
       this.#notifications = ctx ?? undefined;
@@ -406,6 +419,8 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
     this.#stopSessionWatch = undefined;
     this.#stopBesideWatch?.();
     this.#stopBesideWatch = undefined;
+    this.#stopSubjects?.();
+    this.#stopSubjects = undefined;
     window.clearTimeout(this.#besideTimer);
     if (this.window) forgetWindowFrame(this.window.id);
   }
@@ -553,18 +568,27 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
   }
 
   /**
-   * Open a preview of the document this window is showing, or close the one already open (#21).
+   * Open something about the document this window is showing beside it, or close it when it is open.
    *
-   * A toggle, because the strip's Preview button shows as pressed while a preview is open, pane or
-   * floating, and pressing a pressed button is how you let it go. The document and variant are read
-   * off the frame's route at the moment the editor asks, because the route is the one place that says
-   * which variant is being edited; the window's subjects know the document but not the language.
-   * Titled after the document, from the strip's own current crumb.
+   * A toggle, because the strip's button shows as pressed while its content is open, pane or floating,
+   * and pressing a pressed button is how you let it go. The document and variant are read off the
+   * frame's route at the moment the editor asks, because the route is the one place that says which
+   * variant is being edited; the window's subjects know the document but not the language. Titled after
+   * the document, from the strip's own current crumb.
+   * @param alias The kind of content.
+   * @param titleTerm The title's term, which takes the document's name.
+   * @param create Builds the app from what the frame shows and the title.
+   * @param floating Whether to open it as a window of its own.
    */
-  #onPreview = (event: CustomEvent<{ floating?: boolean }>) => {
+  #toggleBesideDocument(
+    alias: string,
+    titleTerm: string,
+    create: (ownerId: string, target: UmbraDesktopPreviewTarget, title: string) => UmbraDesktopApp,
+    floating: boolean,
+  ) {
     const w = this.window;
     if (!w || !this.#manager) return;
-    const open = attachedKind(this.#manager.getWindows(), w.id, UMBRADESKTOP_PREVIEW_APP_ALIAS);
+    const open = attachedKind(this.#manager.getWindows(), w.id, alias);
     if (open) {
       if (open.kind === 'pane') void this.#hidePane(open.pane.id);
       else this.#manager.closeAttached(w.id, open.window.id);
@@ -575,14 +599,41 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
     try {
       pathname = iframe?.contentWindow?.location.pathname ?? '';
     } catch {
-      // A frame that navigated cross-origin has no readable route, and nothing to preview.
+      // A frame that navigated cross-origin has no readable route, and nothing to show beside it.
     }
     const target = previewTargetFromPath(pathname);
     if (!target) return;
     const current = this._crumbs.find((c) => c.current)?.label ?? w.app.name;
-    const title = this.localize.term('umbraDesktop_previewTitle', this.localize.string(current));
-    this.#manager.openAttached(w.id, createPreviewApp(w.id, target, title), 'right', { floating: !!event.detail?.floating });
-  };
+    const title = this.localize.term(titleTerm, this.localize.string(current));
+    this.#manager.openAttached(w.id, create(w.id, target, title), 'right', { floating });
+  }
+
+  /** Open a preview of the document this window is showing, or close the one already open (#21). */
+  #onPreview = (event: CustomEvent<{ floating?: boolean }>) =>
+    this.#toggleBesideDocument(UMBRADESKTOP_PREVIEW_APP_ALIAS, 'umbraDesktop_previewTitle', createPreviewApp, !!event.detail?.floating);
+
+  /** Knows whether the document has another version to compare it with (#246). */
+  #compareAvailability = new UmbraDesktopCompareAvailability(this, () => this.requestUpdate());
+
+  /**
+   * Whether the document this window is showing has no other version yet.
+   * @param w The window.
+   * @returns True once that is known.
+   */
+  #hasNothingToCompare(w: UmbraDesktopWindow): boolean {
+    const unique = !w.owner && previewTargetFromPath(w.location ?? '')?.unique;
+    const subject = unique && this.#manager?.subjectsOf(w.id).find((s) => s.entityType === 'document' && s.unique === unique);
+    return !!subject && this.#compareAvailability.hasNothing(subject.unique, subject.getPersistedData());
+  }
+
+  /** Open a comparison of the document this window is showing, or close the one already open (#246). */
+  #onCompare = (event: CustomEvent<{ floating?: boolean }>) =>
+    this.#toggleBesideDocument(
+      UMBRADESKTOP_COMPARE_APP_ALIAS,
+      'umbraDesktop_compareTitle',
+      (ownerId, target, title) => createCompareApp(ownerId, target.unique, title),
+      !!event.detail?.floating,
+    );
 
   /**
    * Watch the freshly loaded frame for the workspace view on screen, to offer it beside the editor
@@ -2080,6 +2131,10 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
               .previewable=${this._document && !w.owner}
               .previewActive=${attachedKind(this.#manager?.getWindows() ?? [], w.id, UMBRADESKTOP_PREVIEW_APP_ALIAS) !== undefined}
               .previewDocked=${attachedKind(this.#manager?.getWindows() ?? [], w.id, UMBRADESKTOP_PREVIEW_APP_ALIAS)?.kind === 'pane'}
+              .comparable=${this._document && !w.owner && !!previewTargetFromPath(w.location ?? '')}
+              .compareNothing=${this.#hasNothingToCompare(w)}
+              .compareActive=${attachedKind(this.#manager?.getWindows() ?? [], w.id, UMBRADESKTOP_COMPARE_APP_ALIAS) !== undefined}
+              .compareDocked=${attachedKind(this.#manager?.getWindows() ?? [], w.id, UMBRADESKTOP_COMPARE_APP_ALIAS)?.kind === 'pane'}
               .view=${this._view && this.#viewAlias
                 ? {
                     ...this._view,
@@ -2089,6 +2144,7 @@ export class UmbraDesktopWindowElement extends UmbLitElement {
                 : this._view}
               @umbradesktop-path-beside=${this.#onBeside}
               @umbradesktop-path-preview=${this.#onPreview}
+              @umbradesktop-path-compare=${this.#onCompare}
               @umbradesktop-path-navigate=${this.#onCrumbNavigate}></umbradesktop-window-path>`
           : nothing}
         <umbradesktop-window-notices .window=${w}></umbradesktop-window-notices>

@@ -1109,6 +1109,7 @@ export class UmbraDesktopWindowManagerContext extends UmbContextBase {
    */
   public setSubjects(id: string, subjects: ReadonlyArray<UmbraDesktopWorkspaceSubject>): void {
     this.#subjects.set(id, subjects);
+    this.#announceSubjects(id);
     if (subjects.length === 0) return;
     const identity = subjects.map((s) => `${s.entityType}:${s.unique}`).join(',');
     const previous = this.#lastSubjectIdentity.get(id);
@@ -1135,6 +1136,29 @@ export class UmbraDesktopWindowManagerContext extends UmbContextBase {
         .map((w) => (w.id === id ? (w.panes ?? []).reduce((acc, p) => removePane(acc, p.id), w) : w));
     }
     if (next !== current) this.#windows.setValue(next);
+  }
+
+  /** Who hears that a window has other subjects: content that reads its owner's page, as Compare does. */
+  #subjectListeners = new Set<(id: string) => void>();
+
+  /**
+   * Tell every listener which window has other subjects.
+   * @param id The window.
+   */
+  #announceSubjects(id: string): void {
+    for (const listener of [...this.#subjectListeners]) listener(id);
+  }
+
+  /**
+   * Hear that a window shows something else, or the same page in a frame that was loaded again. The
+   * window list cannot say so, since subjects are deliberately not on it (see `#subjects`), and
+   * whoever holds on to a subject from before a reload reads a page that is gone.
+   * @param listener Told which window; {@link subjectsOf} then has the new ones.
+   * @returns Call to stop hearing.
+   */
+  public onSubjectsChanged(listener: (id: string) => void): () => void {
+    this.#subjectListeners.add(listener);
+    return () => this.#subjectListeners.delete(listener);
   }
 
   /** Who hears about changes made on the desktop: the server-event controller. */
