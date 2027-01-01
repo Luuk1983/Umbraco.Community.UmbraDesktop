@@ -88,7 +88,14 @@ it('lists the older versions without the current draft and the current published
 it('knows whether a page that is not live has anything older', async () => {
   const answer = (total: number) => (DocumentVersionService.getDocumentVersion = (async () => ({ data: { total, items: [] } })) as never);
   answer(1);
-  expect(await repository.hasOlderVersions('d'), 'only the draft itself').to.equal(false);
+  expect(await repository.hasOlderVersions('d', [null]), 'only the draft itself').to.equal(false);
   answer(2);
-  expect(await repository.hasOlderVersions('d')).to.equal(true);
+  expect(await repository.hasOlderVersions('d', [null])).to.equal(true);
+});
+
+it('asks for the older versions in every language of the page, since the server knows of none without one', async () => {
+  const totals: Record<string, number> = { 'en-US': 1, 'nl-NL': 3 };
+  DocumentVersionService.getDocumentVersion = (async ({ query }: { query: { culture?: string } }) => ({ data: { total: totals[query.culture ?? ''] ?? 0, items: [] } })) as never;
+  expect(await repository.hasOlderVersions('d', ['en-US'])).to.equal(false);
+  expect(await repository.hasOlderVersions('d', ['en-US', 'nl-NL'])).to.equal(true);
 });

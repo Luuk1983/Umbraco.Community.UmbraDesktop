@@ -515,7 +515,7 @@ What came up while building:
   asked for.
 - **The tabs of the page are headings** above the groups, when it has more than one.
 
-Not tried: Umbraco 18 and 19, segments, editors of other packages, and a screen reader.
+Not tried: Umbraco 18 and 19, segments, editors of other packages, and a screen reader. 17.6.0 was tried later (§15).
 
 ## 15. The fields, after using it again
 
@@ -551,3 +551,9 @@ nobody could tell why there were two. All blocks are closed at first, as in the 
   **Content** at `…/en-US/view/content/tab/content`. The first version of the code knew only the second.
 - **UUI's tab group is as high as what it is in,** and reports a `ResizeObserver` loop of its own in a test. Umbraco's layout
   hides the first; here it needs `height: auto`.
+- **The server knows of no older versions of a page with languages when it is not told which language.** It then answers 0. So
+  **Compare** stayed gray on such a page once it was taken offline. It is now asked per language.
+
+**Tried on 17.6.0,** the oldest version the package supports, on 2027-01-01: tabs, blocks in a list and in a text, following a
+publish with unsaved changes (0.15 seconds), restoring one field and all of them, an older version, a page that was taken offline and
+one that was never published, in Dutch and in all five themes. It looks and works as on 17.7.1.

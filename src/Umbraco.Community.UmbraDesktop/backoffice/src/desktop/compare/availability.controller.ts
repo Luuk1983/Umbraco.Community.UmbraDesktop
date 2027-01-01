@@ -4,8 +4,8 @@ import { UmbraDesktopPublishedController } from './published.controller';
 import { UmbControllerBase } from '@umbraco-cms/backoffice/class-api';
 import type { UmbControllerHost } from '@umbraco-cms/backoffice/controller-api';
 
-/** Asks the server whether it keeps anything of a page besides its draft. */
-type HasOlderVersions = (unique: string) => Promise<boolean>;
+/** Asks the server whether it keeps anything of a page besides its draft, in any of its languages. */
+type HasOlderVersions = (unique: string, cultures: ReadonlyArray<string | null>) => Promise<boolean>;
 
 /**
  * Knows whether there is another version of a page to compare it with, for the button that opens Compare.
@@ -30,7 +30,7 @@ export class UmbraDesktopCompareAvailability extends UmbControllerBase {
     this.#onChange = onChange;
     // Fetched when it is first needed, since most pages somebody opens are live.
     this.#hasOlderVersions =
-      hasOlderVersions ?? (async (unique) => new (await import('./repository')).UmbraDesktopCompareRepository(this).hasOlderVersions(unique));
+      hasOlderVersions ?? (async (...page) => new (await import('./repository')).UmbraDesktopCompareRepository(this).hasOlderVersions(...page));
     new UmbraDesktopPublishedController(this, (unique) => {
       if (this.#answers.delete(unique)) this.#onChange();
     });
@@ -68,18 +68,21 @@ export class UmbraDesktopCompareAvailability extends UmbControllerBase {
    */
   hasNothing(unique: string, saved: unknown): boolean {
     if (!saved || isLivePage(saved)) return false;
-    if (!this.#answers.has(unique)) void this.#ask(unique);
+    if (!this.#answers.has(unique)) void this.#ask(unique, saved);
     return this.#answers.get(unique) === false;
   }
 
   /**
    * Ask the server about one page.
    * @param unique The page.
+   * @param saved The page as last saved, which says which languages it has.
    */
-  async #ask(unique: string): Promise<void> {
+  async #ask(unique: string, saved: unknown): Promise<void> {
     this.#answers.set(unique, undefined);
     // Without an answer the button stays usable, and the pane says what is wrong.
-    const has = await this.#hasOlderVersions(unique).catch(() => true);
+    const variants = (saved as { variants?: ReadonlyArray<{ culture?: string | null }> }).variants ?? [];
+    const cultures = [...new Set(variants.map(({ culture }) => culture ?? null))];
+    const has = await this.#hasOlderVersions(unique, cultures.length ? cultures : [null]).catch(() => true);
     if (!this.#answers.has(unique)) return;
     this.#answers.set(unique, has);
     this.#onChange();

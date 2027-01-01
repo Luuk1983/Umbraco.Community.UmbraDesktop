@@ -143,13 +143,15 @@ export class UmbraDesktopCompareRepository extends UmbControllerBase {
   }
 
   /**
-   * Whether Umbraco keeps anything of a page besides its draft, which it does once the page has been
-   * published.
-   * @param unique The document.
-   * @returns True when it does.
+   * Whether the server keeps anything of a page besides its draft. For a page with languages it has to be asked
+   * per language: without one it answers that there is nothing (seen on 17.6.0).
+   * @param unique The page.
+   * @param cultures The languages of the page, or only null when it has none.
+   * @returns True when there is something in any of them.
    */
-  async hasOlderVersions(unique: string): Promise<boolean> {
-    return ((await this.#list(unique, null, 0, 1))?.total ?? 0) > 1;
+  async hasOlderVersions(unique: string, cultures: ReadonlyArray<string | null>): Promise<boolean> {
+    const lists = await Promise.all(cultures.map((culture) => this.#list(unique, culture, 0, 1)));
+    return lists.some((list) => (list?.total ?? 0) > 1);
   }
 
   /**

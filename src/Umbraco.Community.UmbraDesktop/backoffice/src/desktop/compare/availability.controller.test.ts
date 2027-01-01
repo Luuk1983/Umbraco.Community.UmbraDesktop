@@ -24,8 +24,9 @@ async function mount(answer: { older: boolean }) {
   const host = new UmbElementControllerHost(inner);
   host.hostConnected();
   const asked: string[] = [];
+  const cultures: unknown[] = [];
   let changes = 0;
-  const controller = new UmbraDesktopCompareAvailability(host, () => (changes += 1), async (unique) => (asked.push(unique), answer.older));
+  const controller = new UmbraDesktopCompareAvailability(host, () => (changes += 1), async (unique, languages) => (asked.push(unique), cultures.push(languages), answer.older));
   clean = () => {
     host.destroy();
     provider.hostDisconnected();
@@ -33,7 +34,7 @@ async function mount(answer: { older: boolean }) {
   };
   const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
   await wait();
-  return { controller, asked, wait, changes: () => changes, publish: (key: string) => events.next({ eventSource: 'Umbraco:CMS:Document', eventType: 'Published', key }) };
+  return { controller, asked, cultures, wait, changes: () => changes, publish: (key: string) => events.next({ eventSource: 'Umbraco:CMS:Document', eventType: 'Published', key }) };
 }
 
 it('has something for a page of which any language is live, without asking', async () => {
@@ -49,6 +50,14 @@ it('has nothing for a page that was never published, once the server has said so
   expect(changes()).to.equal(1);
   expect(controller.hasNothing('a', draft)).to.equal(true);
   expect(asked).to.deep.equal(['a']);
+});
+
+it('asks in every language of the page, and in none for a page without languages', async () => {
+  const { controller, cultures, wait } = await mount({ older: false });
+  controller.hasNothing('a', { variants: [{ culture: 'en-US', segment: null }, { culture: 'en-US', segment: 's' }, { culture: 'nl-NL', segment: null }] });
+  controller.hasNothing('b', { variants: [{ culture: null }] });
+  await wait();
+  expect(cultures).to.deep.equal([['en-US', 'nl-NL'], [null]]);
 });
 
 it('has the older versions of a page that was taken offline', async () => {
