@@ -21,11 +21,13 @@ import { compareRows, isUnsaved } from './rows';
 import type { UmbraDesktopCompareRow, UmbraDesktopCompareVariant } from './rows';
 import { showInEditor } from './show-in-editor';
 import type { UmbraDesktopComparable, UmbraDesktopFieldDifference } from './types';
-import { FIELD_TINT, markedStyles, markedText } from './values/marked';
+import { DOT_COLOUR, fieldLine, markedStyles, markedText } from './values/marked';
+import { tabFromPath, tabsOf } from './tabs';
+import type { UmbraDesktopCompareTab } from './tabs';
 import { diffText } from './text-diff';
 import './values/value.element.js';
 import { css, customElement, html, nothing, repeat, state } from '@umbraco-cms/backoffice/external/lit';
-import type { TemplateResult } from '@umbraco-cms/backoffice/external/lit';
+import type { PropertyValues, TemplateResult } from '@umbraco-cms/backoffice/external/lit';
 import { UMB_CURRENT_USER_CONTEXT } from '@umbraco-cms/backoffice/current-user';
 import { umbExtensionsRegistry } from '@umbraco-cms/backoffice/extension-registry';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
@@ -53,8 +55,6 @@ interface Notice {
 
 /** The fields of one group of the page. */
 interface Box {
-  /** The tab it is on. */
-  tab?: string;
   /** Its name, or undefined for the fields that are in no group. */
   headline?: string;
   /** Its fields. */
@@ -73,7 +73,7 @@ const keyOf = (row: UmbraDesktopCompareRow) => `${row.kind}|${row.alias}|${row.c
  * the editor (#246). Design: `docs/design/2026-12-29-compare-design.md` §14.
  *
  * **It shows the other version and nothing of the editor's,** which is right beside it. The fields look the
- * way they do there: Umbraco's own layout, its own editors, in the groups and the order of the page.
+ * way they do there: Umbraco's own layout, its own editors, on the tabs and in the groups of the page.
  *
  * **It holds nothing.** The page is read off the owner window's open workspace each time, the other
  * version is fetched again when the pane is mounted again, and restoring writes into the owner's editor.
@@ -134,6 +134,16 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   /** The page's name and its fields. */
   @state()
   private _rows: UmbraDesktopCompareRow[] = [];
+
+  /** The tab this person wants to see: the one they last went to, in the editor or here. */
+  @state()
+  private _tab?: string;
+
+  /** The tab on screen. Another one when the wanted one has nothing to show. */
+  #shownTab?: string;
+
+  /** The tab the editor had open when last seen. */
+  #editorTab?: string;
 
   /** Whether the fields that are the same are left out. */
   @state()
@@ -296,6 +306,9 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
     const editing = { culture: target?.culture ?? null, segment: target?.segment ?? null };
     const moved = target?.unique === this.unique && (editing.culture !== this._editing.culture || editing.segment !== this._editing.segment);
     if (moved || (!previous && target)) this._editing = editing;
+    // Only when the editor goes to another tab, so looking around in the pane is not undone by a save.
+    const tab = target?.unique === this.unique ? tabFromPath(owner.location ?? '') : undefined;
+    if (tab && tab !== this.#editorTab) this._tab = this.#editorTab = tab;
     if (!previous) {
       this.#onSubjects();
       return;
@@ -608,6 +621,15 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   };
 
   /**
+   * Show another tab of the version, from its top. The editor stays where it is.
+   * @param path The tab.
+   */
+  #onTab(path: string): void {
+    this._tab = path;
+    this.renderRoot.querySelector('.body')?.scrollTo(0, 0);
+  }
+
+  /**
    * Bring a field on screen in the editor.
    * @param row The field.
    */
@@ -823,19 +845,47 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   }
 
   /**
+   * What can be done with a field, beside its name, which is where the editor has its own menu for it. Only
+   * icons: there are two of these for every field that differs, and written out they were louder than the fields.
+   * @param row The field.
+   * @returns The buttons, or nothing for a field that is not in the editor.
+   */
+  #renderActions(row: UmbraDesktopCompareRow) {
+    if (row.kind === 'field' && !row.propertyKey) return nothing;
+    const term = (key: string, ...args: string[]) => this.localize.term(`umbraDesktop_${key}`, ...args);
+    const label = this.#label(row);
+    return html`<span slot="action-menu" class="actions">
+      ${this.#mayRestore(row)
+        ? html`<button
+            type="button"
+            class="restore"
+            title=${term('compareRestore')}
+            aria-label=${term('compareRestoreField', label)}
+            ?disabled=${this._restoring}
+            @click=${() => this.#onRestore(row)}>
+            <umb-icon name="icon-undo"></umb-icon>
+          </button>`
+        : nothing}
+      <button type="button" class="show" title=${term('compareShow')} aria-label=${term('compareShowField', label)} @click=${() => this.#onShow(row)}>
+        <umb-icon name="icon-target"></umb-icon>
+      </button>
+    </span>`;
+  }
+
+  /**
    * One field: its name and description beside its value or above it, which Umbraco's own layout decides by
-   * the room there is, and under the value what can be done with it.
+   * the room there is.
    * @param row The field.
    * @returns The template.
    */
   #renderRow(row: UmbraDesktopCompareRow) {
     const term = (key: string, ...args: string[]) => this.localize.term(key, ...args);
-    const label = this.#label(row);
     return html`<umb-property-layout
       class="row ${row.same ? '' : 'differs'}"
       .alias=${row.alias}
       .label=${row.kind === 'name' ? '#general_name' : row.label}
       .description=${row.description}>
+      ${this.#renderActions(row)}
       <div slot="description">
         ${row.shared ? html`<div class="shared">${term('content_sharedAcrossCultures')}</div>` : nothing}
         ${row.same ? nothing : html`<span class="spoken">${term('umbraDesktop_compareDiffers')}</span>`}
@@ -851,30 +901,12 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
               .dataTypeKey=${row.dataTypeKey}
               .variant=${this._editing}
               .lookup=${this._lookup}></umbradesktop-compare-value>`}
-        ${row.kind === 'field' && !row.propertyKey
-          ? nothing
-          : html`<div class="actions">
-              ${this.#mayRestore(row)
-                ? html`<button
-                    type="button"
-                    class="link restore"
-                    aria-label=${term('umbraDesktop_compareRestoreField', label)}
-                    ?disabled=${this._restoring}
-                    @click=${() => this.#onRestore(row)}>
-                    <umb-icon name="icon-undo"></umb-icon>${term('umbraDesktop_compareRestore')}
-                  </button>`
-                : nothing}
-              <button type="button" class="link show" aria-label=${term('umbraDesktop_compareShowField', label)} @click=${() => this.#onShow(row)}>
-                <umb-icon name="icon-target"></umb-icon>${term('umbraDesktop_compareShow')}
-              </button>
-            </div>`}
       </div>
     </umb-property-layout>`;
   }
 
   /**
-   * The fields in the boxes they are in on the page. The name comes first, on its own, and what has left the
-   * page comes last.
+   * The fields of a tab in the boxes they are in on the page. What has left the page comes last, apart.
    * @param rows The fields to show, in the order of the page.
    * @returns The boxes.
    */
@@ -882,13 +914,60 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
     const boxes: Box[] = [];
     let last: string | undefined;
     for (const row of rows) {
-      const gone = row.kind === 'field' && !row.propertyKey;
-      const place = gone ? 'gone' : JSON.stringify([row.kind, row.tab, row.group]);
-      if (place !== last) boxes.push({ tab: row.tab, headline: gone ? this.localize.term('umbraDesktop_compareFieldsGone') : row.group, rows: [] });
+      const place = JSON.stringify([!row.propertyKey, row.group]);
+      if (place !== last) boxes.push({ headline: row.propertyKey ? row.group : this.localize.term('umbraDesktop_compareFieldsGone'), rows: [] });
       boxes[boxes.length - 1].rows.push(row);
       last = place;
     }
     return boxes;
+  }
+
+  /**
+   * The fields to show, by tab.
+   * @returns The tabs with something on them, and whether the page has more than one, which is when the editor
+   * draws them.
+   */
+  #tabs(): { tabs: UmbraDesktopCompareTab[]; several: boolean } {
+    const fields = this._rows.filter((row) => row.kind === 'field');
+    const all = tabsOf(fields);
+    return { tabs: this._onlyChanges ? tabsOf(fields.filter((row) => !row.same)) : all, several: all.length > 1 };
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    const { tabs } = this.#tabs();
+    const shows = (path: string | undefined) => tabs.some((tab) => tab.path === path);
+    this.#shownTab = shows(this._tab) ? this._tab : shows(this.#shownTab) ? this.#shownTab : tabs[0]?.path;
+  }
+
+  /**
+   * What is between the header and the fields: the name of the page when it was another one, since the editor
+   * has that above its tabs as well, and the tabs.
+   */
+  #renderTop() {
+    if (this._status !== 'ready') return nothing;
+    const name = this._rows.find((row) => row.kind === 'name' && !row.same);
+    const { tabs, several } = this.#tabs();
+    const differs = this.localize.term('umbraDesktop_compareDiffers');
+    return html`${name ? html`<div class="top">${this.#renderRow(name)}</div>` : nothing}
+      ${several && tabs.length
+        ? html`<uui-tab-group>
+            ${repeat(
+              tabs,
+              (tab) => tab.path,
+              (tab) => {
+                const label = this.localize.string(tab.name ?? '#general_generic');
+                return html`<uui-tab
+                  data-tab=${tab.path}
+                  label=${tab.differs ? `${label}, ${differs}` : label}
+                  .active=${tab.path === this.#shownTab}
+                  @click=${() => this.#onTab(tab.path)}
+                  >${label}${tab.differs ? html`<span slot="extra" class="dot" title=${differs}></span>` : nothing}</uui-tab
+                >`;
+              },
+            )}
+          </uui-tab-group>`
+        : nothing}`;
   }
 
   /**
@@ -946,10 +1025,7 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
       const [headline, line] = this.#noDifferences();
       return this.#renderFull('icon-check', headline, line, { good: true });
     }
-    const boxes = this.#boxes(this._onlyChanges ? differing : this._rows);
-    // The tabs of the page only say something when there is more than one place to be.
-    const hasTabs = new Set(this._rows.filter((row) => row.propertyKey).map((row) => row.tab)).size > 1;
-    let tab: string | undefined;
+    const boxes = this.#boxes(this.#tabs().tabs.find((tab) => tab.path === this.#shownTab)?.rows ?? []);
     return html`
       ${differing.length
         ? nothing
@@ -957,14 +1033,12 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
             <umb-icon name="icon-check"></umb-icon>
             <div><b>${this.#noDifferences()[0]}.</b> ${this.#noDifferences()[1]}</div>
           </div>`}
-      ${boxes.map((box) => {
-        const opensTab = hasTabs && box.tab !== undefined && box.tab !== tab;
-        tab = box.tab;
-        return html`${opensTab ? html`<h3 class="tab">${this.localize.string(box.tab)}</h3>` : nothing}
-          <uui-box .headline=${box.headline ? this.localize.string(box.headline) : null}>
+      ${boxes.map(
+        (box) =>
+          html`<uui-box .headline=${box.headline ? this.localize.string(box.headline) : null}>
             ${repeat(box.rows, keyOf, (row) => this.#renderRow(row))}
-          </uui-box>`;
-      })}
+          </uui-box>`,
+      )}
     `;
   }
 
@@ -1009,7 +1083,7 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
 
   override render() {
     if (!this.#subject()) return html`<div class="full"><p>${this.localize.term('umbraDesktop_compareWaiting')}</p></div>`;
-    return html`${this.#renderHeader()}
+    return html`${this.#renderHeader()} ${this.#renderTop()}
       <div class="body">${this.#renderBody()}</div>
       ${this.#renderNotice()} ${this.#renderFooter()}`;
   }
@@ -1171,25 +1245,50 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
         overflow-y: auto;
         background: var(--uui-color-background);
       }
+      /* The space above and between the boxes, and in them, is the editor's, so they start level with its own. */
       uui-box,
-      .tab,
       .equal {
-        margin: var(--uui-size-space-5);
-      }
-      .tab + uui-box {
-        margin-top: calc(-1 * var(--uui-size-space-2));
+        margin: var(--uui-size-layout-1) var(--uui-size-space-5);
       }
       uui-box {
-        --uui-box-default-padding: 0;
+        --uui-box-default-padding: 0 var(--uui-size-space-5);
       }
+      /* The line stands at the edge of the box, or of the pane. */
       .row {
-        padding: var(--uui-size-space-5);
+        position: relative;
       }
-      .row + .row {
-        border-top: 1px solid var(--uui-color-divider);
+      .row.differs::before {
+        ${fieldLine('var(--uui-size-space-5)')}
+        top: var(--uui-size-layout-1);
+        bottom: var(--uui-size-layout-1);
       }
-      .row.differs {
-        background: ${FIELD_TINT};
+      .top {
+        flex: none;
+        padding: 0 var(--uui-size-space-5);
+        border-bottom: 1px solid var(--uui-color-border);
+      }
+      .top .row {
+        padding: var(--uui-size-space-4) 0;
+      }
+      .top .row.differs::before {
+        top: var(--uui-size-space-4);
+        bottom: var(--uui-size-space-4);
+      }
+      /* Its own height is that of whatever it is in, which here is the whole pane. */
+      uui-tab-group {
+        flex: none;
+        height: auto;
+        border-bottom: 1px solid var(--uui-color-border);
+      }
+      .dot {
+        position: absolute;
+        top: 12px;
+        right: 6px;
+        width: 8px;
+        height: 8px;
+        border: 1px solid color-mix(in srgb, ${DOT_COLOUR} 70%, #000);
+        border-radius: 50%;
+        background: ${DOT_COLOUR};
       }
       .shared {
         color: var(--uui-color-text-alt);
@@ -1203,26 +1302,31 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
         background: var(--uui-color-disabled);
         overflow-wrap: anywhere;
       }
+      /* In the line of the name, without making that line any higher. */
       .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--uui-size-space-1) var(--uui-size-space-5);
-        margin-top: var(--uui-size-space-2);
-      }
-      .link {
         display: inline-flex;
-        align-items: center;
-        gap: var(--uui-size-space-1);
-        padding: 2px 0;
+        gap: 2px;
+        margin: -6px 0 -6px var(--uui-size-space-1);
+        vertical-align: middle;
+      }
+      .actions button {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
         border: 0;
+        border-radius: var(--uui-border-radius);
         background: none;
         color: var(--uui-color-interactive);
-        font-size: 13px;
-        font-weight: 700;
       }
-      .link:hover {
+      .actions button:hover {
+        background: var(--uui-color-surface-emphasis);
         color: var(--uui-color-interactive-emphasis);
-        text-decoration: underline;
+      }
+      .actions button:disabled {
+        color: var(--uui-color-disabled-contrast);
+        cursor: default;
       }
       .strip {
         display: flex;

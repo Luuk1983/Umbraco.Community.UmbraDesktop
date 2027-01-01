@@ -141,6 +141,13 @@ describe('blocks of the other version', () => {
   const older = list(block('a', 'First'), block('b', 'We love it'), block('gone', 'Last'));
   const newer = list(block('a', 'First'), block('b', 'I love it'), block('new', 'Brand new'));
 
+  /** Press the block that differs in both versions. */
+  async function open(element: Element, words: string) {
+    (all(element.shadowRoot!, '.block.differs summary')[0] as HTMLElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(text(element)).to.contain(words);
+  }
+
   it('lists every block, and marks the ones that differ', async () => {
     const element = await mount({ editorAlias: 'Umbraco.BlockList', older, newer });
     const blocks = all(element.shadowRoot!, '.block');
@@ -151,15 +158,17 @@ describe('blocks of the other version', () => {
     expect(text(element), 'nothing of yours').to.not.contain('Brand new');
   });
 
-  it('opens the ones that changed, with the words marked', async () => {
+  it('opens one when it is pressed, with the words marked', async () => {
     const element = await mount({ editorAlias: 'Umbraco.BlockList', older, newer });
-    expect(all(element.shadowRoot!, 'details[open]')).to.have.length(1);
+    expect(all(element.shadowRoot!, 'details[open]')).to.have.length(0);
+    await open(element, 'We love it');
     expect(marks(element)).to.deep.equal(['We']);
     expect(text(element)).to.contain('The by Anna');
   });
 
   it('leaves out the fields of a block that are the same when only the changes are shown', async () => {
     const element = await mount({ editorAlias: 'Umbraco.BlockList', older, newer }, { onlyChanges: true });
+    await open(element, 'We love it');
     expect(text(element)).to.contain('The text').and.to.not.contain('The by');
   });
 
@@ -172,6 +181,76 @@ describe('blocks of the other version', () => {
 
   it('leaves out a field this person may not see', async () => {
     const element = await mount({ editorAlias: 'Umbraco.BlockList', older, newer }, { mayView: (key) => key !== 'q-text' });
+    for (const summary of all(element.shadowRoot!, 'summary') as HTMLElement[]) summary.click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(text(element)).to.not.contain('love it');
+  });
+});
+
+describe('blocks in a rich text of the other version', () => {
+  const block = (key: string, words: string) => ({ key, contentTypeKey: 'quote', values: [{ alias: 'text', editorAlias: 'Umbraco.TextBox', value: words }] });
+  /** A rich text with blocks in it. One that stands in a line of text is another element in core. */
+  const rich = (...held: Array<ReturnType<typeof block> & { inline?: boolean }>) => ({
+    markup: `<p>Text</p>${held.map(({ key, inline }) => `<umb-rte-block${inline ? '-inline' : ''} data-content-key="${key}"></umb-rte-block${inline ? '-inline' : ''}>`).join('')}`,
+    blocks: { layout: { 'Umbraco.RichText': held.map(({ key }) => ({ contentKey: key })) }, contentData: held.map(({ key, contentTypeKey, values }) => ({ key, contentTypeKey, values })), settingsData: [], expose: [] },
+  });
+  const inEditor = { editorOf: (key: string | undefined) => (key === 'd' ? { uiAlias: 'Test.Value', config: [] } : undefined) };
+  const show = (older: unknown, newer: unknown, lookup: Partial<UmbraDesktopCompareLookup> = inEditor) =>
+    mount({ editorAlias: 'Umbraco.RichText', dataTypeKey: 'd', older, newer }, lookup);
+  /** The comparison of a block where the block itself stands. */
+  const inPlace = (element: Element, key: string) => all(element.shadowRoot!, `umb-rte-block[data-content-key="${key}"]`)[0]?.shadowRoot?.querySelector<HTMLElement>('umbradesktop-compare-blocks');
+  /** What is listed under the text. */
+  const listed = (element: Element) => element.shadowRoot!.querySelector('umbradesktop-compare-blocks');
+
+  before(() => {
+    if (customElements.get('umb-rte-block')) return;
+    customElements.define(
+      'umb-rte-block',
+      class extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML = '<div>core</div>';
+        }
+      },
+    );
+  });
+
+  it('opens a block that differs where it stands, and lists it nowhere else', async () => {
+    const element = await show(rich(block('a', 'First'), block('b', 'We love it')), rich(block('a', 'First'), block('b', 'I love it')));
+    const place = inPlace(element, 'b')!;
+    expect(all(place.shadowRoot!, '.block.differs')).to.have.length(1);
+    expect(getComputedStyle(place.parentNode!.querySelector('div')!).display, 'instead of what core draws').to.equal('none');
+    expect(inPlace(element, 'a'), 'one that is the same is left to core').to.equal(null);
+    expect(listed(element)).to.equal(null);
+    (all(place.shadowRoot!, 'summary')[0] as HTMLElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(all(place.shadowRoot!, 'mark').map(text)).to.deep.equal(['We']);
+  });
+
+  it('keeps a block open while something else is typed', async () => {
+    const older = rich(block('b', 'We love it'));
+    const element = await show(older, rich(block('b', 'I love it')));
+    (all(inPlace(element, 'b')!.shadowRoot!, 'summary')[0] as HTMLElement).click();
+    element.newer = rich(block('b', 'You love it'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(all(inPlace(element, 'b')!.shadowRoot!, 'details[open]')).to.have.length(1);
+  });
+
+  it('gives the block back to core once it is the same', async () => {
+    const older = rich(block('b', 'We love it'));
+    const element = await show(older, rich(block('b', 'I love it')));
+    element.newer = older;
+    element.same = true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(inPlace(element, 'b')).to.equal(null);
+  });
+
+  it('lists under the text what has no place of its own in it', async () => {
+    const added = await show(rich(block('a', 'First')), rich(block('a', 'First'), block('new', 'Brand new')));
+    expect(text(listed(added)!)).to.equal('“ Quote ” is only in your editor');
+    const inLine = await show(rich({ ...block('a', 'First'), inline: true }), rich({ ...block('a', 'Other'), inline: true }));
+    expect(all(listed(inLine)!.shadowRoot!, '.block.differs')).to.have.length(1);
+    const words = await show(rich(block('a', 'First')), rich(block('a', 'Other')), {});
+    expect(all(listed(words)!.shadowRoot!, '.block.differs'), 'without an editor').to.have.length(1);
   });
 });

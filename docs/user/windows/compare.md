@@ -8,9 +8,9 @@ sidebar_position: 8
 # Compare
 
 Compare shows another version of the page you are editing right beside it: the published one, or an older
-one. What is not the same in your editor is yellow. Unsaved changes count too.
+one. What is not the same in your editor is marked in yellow. Unsaved changes count too.
 
-![A content editor window with an older version of the same page docked inside it on the right. At the top is a large button that names the version. The fields look as they do in the editor. The ones that differ have a yellow background, the words that differ are marked in the text, and each has a Restore and a Show in editor button. At the bottom are the switch Only changes and the button Restore all.](../../screenshots/compare.png)
+![A content editor window with an older version of the same page docked inside it on the right. At the top is a large button that names the version. Under it are the same fields as in the editor. The ones that differ have a yellow line beside them, and the words that differ are marked in the text. Next to the name of each field are small buttons to restore it and to show it in the editor. At the bottom are the switch Only changes and the button Restore all.](../../screenshots/compare.png)
 
 ## Open and close it
 
@@ -37,20 +37,24 @@ next save, so yesterday's draft is not in the list. A site can also be set to cl
 
 ## Read it
 
-You see the other version, in the same groups and the same order as the page. Your own version is in the
+You see the other version, with the same tabs, groups and fields as the page. Your own version is in the
 editor beside it.
 
-- A **field** that differs has a yellow background.
+- A **tab** with something that differs has a yellow dot.
+- A **field** that differs has a yellow line beside it.
 - In a **text**, the words that are not in your editor are marked. Words that are only in your editor are
   not shown, because they are not in this version.
-- A **block** that differs is yellow and open. A dashed line stands for a block that is only in your
-  editor.
+- A **block** that differs is yellow, in a list and in a text. To see what is different in it, select the block.
+  A dashed line stands for a block that is only in your editor.
+- The **name** of the page is above the fields, and only when it is different.
 
 What you can do:
 
-- To leave out the fields that are the same, turn on **Only changes** at the bottom. It stays the way you
-  leave it, also the next time.
-- To find a field in your editor, select **Show in editor** under it. The right tab opens, and the field
+- To see another tab, select it. Your editor stays where it is. When you open another tab in your editor, the
+  comparison goes along.
+- To leave out the fields and the tabs that are the same, turn on **Only changes** at the bottom. It stays the
+  way you leave it, also the next time.
+- To find a field in your editor, select **Show in editor** next to its name. The right tab opens, and the field
   lights up for a moment.
 
 The comparison follows what you type. When somebody publishes the page while you are working on it, it
@@ -65,7 +69,7 @@ field that all languages share says **Shared across cultures**.
 
 Restoring fills your editor and saves nothing. Look at the result, then save the page, or discard it.
 
-- To put one field back, select **Restore** under it. If you changed that field and did not save it yet,
+- To put one field back, select **Restore** next to its name. If you changed that field and did not save it yet,
   you are asked first, because your value is not kept anywhere else.
 - To put everything back, select **Restore all** at the bottom. You are always asked first: the question
   names the fields, which of them have unsaved changes, and which change in all languages.

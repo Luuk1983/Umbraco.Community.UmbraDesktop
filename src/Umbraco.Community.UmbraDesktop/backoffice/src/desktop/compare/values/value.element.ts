@@ -5,6 +5,7 @@ import { diffRichText, diffText } from '../text-diff';
 import { markedStyles, markedText } from './marked';
 import { asWords, valueKind } from './value-kind';
 import './blocks.element.js';
+import type { UmbraDesktopCompareBlocksElement } from './blocks.element.js';
 import './editor.element.js';
 import './summary.element.js';
 import type { PropertyValues } from '@umbraco-cms/backoffice/external/lit';
@@ -17,6 +18,12 @@ const MARKUP_TERMS = {
   links: 'umbraDesktop_compareLinks',
   blocks: 'umbraDesktop_compareBlockMoved',
 } as const;
+
+/**
+ * A block in the markup of a rich text that has a place of its own. One in the middle of a sentence is another
+ * element, and has no room to open.
+ */
+const PLACED_BLOCK = /<umb-rte-block(?=\s)[^>]*\sdata-content-key="([^"]+)"/g;
 
 /**
  * A field's value in the other version, looking the way it looked, with what is not the same in the editor
@@ -67,9 +74,18 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   @state()
   private _missingFile?: string;
 
+  /** The blocks the editor did not draw after all, by key. They are listed under the text. */
+  @state()
+  private _unplaced: readonly string[] = [];
+
+  /** The blocks that open where they stand in a rich text. Kept, so an open one stays open. */
+  #standIns: ReadonlyMap<string, UmbraDesktopCompareBlocksElement> = new Map();
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    if (changed.has('older')) void this.#checkFile();
+    if (!changed.has('older')) return;
+    this._unplaced = [];
+    void this.#checkFile();
   }
 
   /** Find out whether the file the other version names still exists. */
@@ -119,20 +135,46 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
     return html`<span class="swatch" style="background:${colour}" aria-hidden="true"></span>${label}`;
   }
 
-  /** A rich text, what else changed in it, and the blocks inside that differ. */
+  /**
+   * What stands in for blocks in the text: each opens to its own fields, right where it is.
+   * @param blocks The blocks.
+   * @returns The elements by the key of the block, in the same map as before when they are the same blocks.
+   */
+  #placed(blocks: ReturnType<typeof diffBlocksOf>): ReadonlyMap<string, UmbraDesktopCompareBlocksElement> {
+    if (blocks.length !== this.#standIns.size || blocks.some(({ key }) => !this.#standIns.has(key))) {
+      this.#standIns = new Map(
+        blocks.map(({ key }) => [key, this.#standIns.get(key) ?? (document.createElement('umbradesktop-compare-blocks') as UmbraDesktopCompareBlocksElement)]),
+      );
+    }
+    for (const block of blocks) {
+      const { dataTypeKey, variant, lookup } = this;
+      Object.assign(this.#standIns.get(block.key)!, { blocks: [block], dataTypeKey, variant, lookup });
+    }
+    return this.#standIns;
+  }
+
+  /**
+   * A rich text, what else changed in it, and the blocks inside that differ. A block is where it is in the
+   * text. Only what has no place there is listed under it: a block that is only in the editor, one in the
+   * middle of a sentence, and all of them when the text is not in its own editor.
+   */
   #richText() {
     const markup = (value: unknown) => (isRichText(value) ? value.markup : '');
     const diff = diffRichText(markup(this.older), markup(this.newer));
     const blocks = diffBlocksOf(this.older, this.newer).filter((block) => !block.same);
     const editor = this.#editor();
+    const places = new Set(editor ? [...markup(this.older).matchAll(PLACED_BLOCK)].map(([, key]) => key) : []);
+    const hasPlace = ({ key, presence }: (typeof blocks)[number]) => presence !== 'added' && places.has(key) && !this._unplaced.includes(key);
+    const placed = this.#placed(this.same ? [] : blocks.filter(hasPlace));
+    const listed = blocks.filter((block) => !hasPlace(block));
     return html`
       ${editor
-        ? this.#inEditor(diff.parts)
+        ? this.#inEditor(diff.parts, placed)
         : html`<div class="text">${markedText(diff.parts, this.#term)}</div>`}
       ${this.same
         ? nothing
         : html`${diff.markupOnly ? this.#note(MARKUP_TERMS[diff.markupOnly]) : diff.linksChanged ? this.#note('umbraDesktop_compareLinks') : nothing}
-          ${blocks.length ? this.#blocks(blocks) : nothing}`}
+          ${listed.length ? this.#blocks(listed) : nothing}`}
     `;
   }
 
@@ -148,15 +190,18 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
   /**
    * The value in the field's own editor.
    * @param parts Its text in parts, for an editor that shows it as text.
+   * @param standIns What stands in for blocks in that text.
    * @returns The template.
    */
-  #inEditor(parts?: ReturnType<typeof diffText>) {
+  #inEditor(parts?: ReturnType<typeof diffText>, standIns?: ReadonlyMap<string, HTMLElement>) {
     const editor = this.#editor();
     return html`<umbradesktop-compare-editor
       .editor=${editor}
       .value=${this.older}
       .variant=${this.variant}
       .parts=${this.same ? undefined : parts}
+      .standIns=${standIns}
+      @umbradesktop-compare-blocks-missing=${(event: CustomEvent<string[]>) => (this._unplaced = event.detail)}
       @umbradesktop-compare-editor-failed=${() => (this._failedEditor = editor?.uiAlias)}></umbradesktop-compare-editor>`;
   }
 

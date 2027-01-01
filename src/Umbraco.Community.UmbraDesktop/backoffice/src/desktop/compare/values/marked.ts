@@ -2,11 +2,11 @@ import type { UmbraDesktopTextPart } from '../text-diff';
 import { css, html, unsafeCSS } from '@umbraco-cms/backoffice/external/lit';
 
 /**
- * How something that differs looks, wherever it appears: yellow (design §14). A field, a block and the
- * words in a text each have a strength of their own, so a word still stands out in a field that is yellow
- * itself. The first two are mixed into whatever is behind them, so they hold in the light and the dark
- * backoffice theme alike. The third is too strong for that: light text on it cannot be read, so it brings a
- * text colour of its own.
+ * How something that differs looks, wherever it appears: yellow (design §14 and §15). A field has a line
+ * beside it and is otherwise drawn as in the editor, so only what is really not the same is coloured: the
+ * words in a text, or the block in a list. A block's colour is mixed into what is behind it, so it holds in
+ * the light and the dark backoffice theme alike. The words' is too strong for that: light text on it cannot
+ * be read, so it brings a text colour of its own.
  */
 
 /** The yellow, which is Umbraco's own for "look at this". */
@@ -22,11 +22,25 @@ const tint = (strength: number) => unsafeCSS(`color-mix(in srgb, ${YELLOW} ${str
 /** Behind words that differ, and the colour of those words. Text, since a highlight cannot read a variable. */
 export const WORD_COLOURS = 'background-color: #ffe885; color: #060606;';
 
-/** Behind a block that differs. */
-export const BLOCK_TINT = tint(22);
+/** Behind the name of a block that differs. */
+export const BLOCK_TINT = tint(30);
 
-/** Behind a field that differs. */
-export const FIELD_TINT = tint(11);
+/** Around a block that differs. */
+export const BLOCK_EDGE = tint(85);
+
+/** How wide the line beside a field is, in pixels. */
+const LINE_WIDTH = 5;
+
+/**
+ * The line beside a field that differs.
+ * @param out How far outside the field it stands: what there is between the field and the box it is in.
+ * @returns The declarations, for a `::before` of the field.
+ */
+export const fieldLine = (out: string) =>
+  unsafeCSS(`content: ''; position: absolute; left: calc(-1 * ${out}); width: ${LINE_WIDTH}px; background: ${YELLOW};`);
+
+/** The yellow dot on a tab with something that differs on it. */
+export const DOT_COLOUR = unsafeCSS(YELLOW);
 
 /**
  * The older text, with the words marked that are not in the editor. Words that are only in the editor are

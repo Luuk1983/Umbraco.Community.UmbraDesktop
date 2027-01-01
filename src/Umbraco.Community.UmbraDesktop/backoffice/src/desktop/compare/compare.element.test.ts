@@ -44,6 +44,13 @@ const FIELDS = [...new Set([...CAPTURED_NOW.values.map((v) => v.alias), 'picker'
 }));
 const QUOTE = { name: 'Quote', fields: ['quote', 'by'].map((alias) => ({ key: `q-${alias}`, alias, label: `Quote ${alias}`, variesByCulture: false, variesBySegment: false, dataTypeKey: `d-q-${alias}` })) };
 
+/** The same fields, each on the tab a test gives it, in the order of the tabs. */
+const fieldsOf = (tabs?: Record<string, string>) => {
+  if (!tabs) return FIELDS;
+  const names = [...new Set(Object.values(tabs))];
+  return FIELDS.map((f) => ({ ...f, tab: tabs[f.alias] ?? names[0] })).sort((a, b) => names.indexOf(a.tab) - names.indexOf(b.tab));
+};
+
 let undo: Array<() => void> = [];
 afterEach(() => {
   undo.reverse().forEach((step) => step());
@@ -71,6 +78,8 @@ interface Setup {
   /** What the question about unsaved changes is answered with. */
   answer?: boolean;
   location?: string;
+  /** The tab of each field, by alias. Without it the page has no tabs. */
+  tabs?: Record<string, string>;
   /** The editor of each field, by alias; without it every field falls back to words. */
   editors?: Record<string, string>;
   /** How the desktop writes dates, when a test sets that. */
@@ -198,7 +207,7 @@ async function mount(setup: Setup = {}) {
   pane.unique = DOCUMENT;
   pane.typingPause = 30;
   pane.repository = repository as never;
-  pane.types = { get: (key: string) => (key === CAPTURED_NOW.documentType.id || key === 'type' ? { name: 'Page', fields: FIELDS } : QUOTE), load: async () => false } as never;
+  pane.types = { get: (key: string) => (key === CAPTURED_NOW.documentType.id || key === 'type' ? { name: 'Page', fields: fieldsOf(setup.tabs) } : QUOTE), load: async () => false } as never;
   pane.editors = {
     get: (key: string) => {
       const uiAlias = setup.editors?.[key.slice(2)];
@@ -291,6 +300,17 @@ const question = (asked: unknown) => {
 };
 const OLD_DIFFERS = ['Name', 'Title', 'Intro', 'Body', 'Image', 'Blocks', 'Grid', 'Tags', 'Toggle', 'Date', 'Number', 'Link'];
 
+/**
+ * The first time a pane is drawn in this test page, the browser is busy for about two seconds (measured
+ * 2027-01-01; later ones take a fifth of one, and so does the first on a running site). On a machine that runs
+ * more at once that is over the limit of a test, so it is done here, with a limit of its own.
+ */
+before(async function () {
+  this.timeout(30000);
+  const { pane } = await mount();
+  await until(() => !!pane.shadowRoot!.querySelector('.row'));
+});
+
 describe('the version on screen', () => {
   it('opens on the published version, and says since when it is live', async () => {
     const { pane } = await mount();
@@ -349,8 +369,34 @@ describe('what the pane shows', () => {
     expect(labels(pane)).to.have.length(FIELDS.length + 1);
     expect(yellow(pane)).to.deep.equal(OLD_DIFFERS);
     const boxes = [...pane.shadowRoot!.querySelectorAll<HTMLElement & { headline: string | null }>('uui-box')];
-    expect(boxes.map((box) => box.headline || '')).to.deep.equal(['', 'Texts', 'More']);
+    expect(boxes.map((box) => box.headline || '')).to.deep.equal(['Texts', 'More']);
     expect(text(pane), 'nothing of yours').to.contain('Different: sale').and.to.not.contain('deals');
+  });
+
+  it('shows the name of the page above the fields, and only when it is another one', async () => {
+    const { pane, choose } = await mount();
+    expect(labels(pane)).to.not.include('Name');
+    await choose('v1');
+    expect(part(pane, '.body')!.contains(row(pane, 'Name'))).to.equal(false);
+  });
+
+  it('spaces the fields the way the editor does, with a line beside the ones that differ', async () => {
+    const { pane, choose } = await mount();
+    await choose('v1');
+    const [title, same] = [row(pane, 'Title'), row(pane, 'Picker')];
+    expect(getComputedStyle(title).backgroundColor).to.equal(getComputedStyle(same).backgroundColor);
+    expect(getComputedStyle(title).borderTopWidth).to.equal('0px');
+    expect(parseFloat(getComputedStyle(title, '::before').width)).to.be.greaterThan(2);
+    expect(getComputedStyle(same, '::before').content).to.equal('none');
+  });
+
+  it('has the buttons of a field beside its name, as icons that say what they do', async () => {
+    const { pane, choose } = await mount({ mayRollBack: true });
+    await choose('v1');
+    const buttons = [...row(pane, 'Title').querySelectorAll<HTMLElement>('[slot="action-menu"] button')];
+    expect(buttons.map((button) => button.title)).to.deep.equal(['Restore', 'Show in editor']);
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).to.deep.equal(['Restore Title', 'Show Title in editor']);
+    expect(buttons.map((button) => button.textContent!.trim())).to.deep.equal(['', '']);
   });
 
   it('hands the label and the description to the layout Umbraco draws its fields in', async () => {
@@ -415,6 +461,68 @@ describe('what the pane shows', () => {
     const boxes = [...pane.shadowRoot!.querySelectorAll<HTMLElement & { headline: string }>('uui-box')];
     expect(boxes[boxes.length - 1].headline).to.equal('No longer on the page');
     expect(row(pane, 'old_field').querySelectorAll('button')).to.have.length(0);
+  });
+});
+
+describe('the tabs of the page', () => {
+  const tabs = { title: 'Content', intro: 'Content', body: 'Content', image: 'Media', tags: 'Media', picker: 'SEO' };
+  const edit = `/umbraco/section/content/workspace/document/edit/${DOCUMENT}/en-US`;
+  type Tab = HTMLElement & { label: string; active: boolean };
+  const tabsIn = (pane: UmbraDesktopCompareElement) => [...pane.shadowRoot!.querySelectorAll<Tab>('uui-tab')];
+  const active = (pane: UmbraDesktopCompareElement) => tabsIn(pane).filter((tab) => tab.active).map((tab) => tab.dataset.tab);
+  /**
+   * UUI 2.0.2's tab group measures its tabs while they are being measured, which the browser reports as an
+   * error and the test runner counts as one. Only that message is let through.
+   */
+  beforeEach(() => {
+    const previous = window.onerror;
+    window.onerror = (message, ...rest) => (/ResizeObserver loop/.test(String(message)) ? true : (previous?.call(window, message, ...rest) ?? false));
+    undo.push(() => (window.onerror = previous));
+  });
+  const marked = (pane: UmbraDesktopCompareElement) => tabsIn(pane).filter((tab) => tab.querySelector('.dot')).map((tab) => tab.dataset.tab);
+
+  it('are not drawn on a page that has one or none, as in the editor', async () => {
+    expect(tabsIn((await mount()).pane)).to.have.length(0);
+    expect(tabsIn((await mount({ tabs: { title: 'Content' } })).pane)).to.have.length(0);
+  });
+
+  it('show one tab at a time, and mark the ones with something that differs, in words too', async () => {
+    const { pane, choose, type } = await mount({ tabs });
+    type('title', 'x');
+    await settle(pane);
+    expect(tabsIn(pane).map((tab) => tab.dataset.tab)).to.deep.equal(['tab/content', 'tab/media', 'tab/seo']);
+    expect(active(pane)).to.deep.equal(['tab/content']);
+    expect(marked(pane)).to.deep.equal(['tab/content']);
+    expect(tabsIn(pane).map((tab) => tab.label)).to.deep.equal(['Content, Different in your editor', 'Media', 'SEO']);
+    expect(labels(pane)).to.include('Title').and.to.not.include('Tags');
+    await choose('v1');
+    tabsIn(pane)[1].click();
+    await settle(pane);
+    expect(active(pane)).to.deep.equal(['tab/media']);
+    expect(labels(pane)).to.deep.equal(['Name', 'Image', 'Tags']);
+    expect(part(pane, 'uui-tab-group')!.offsetHeight, 'no higher than its tabs').to.be.lessThan(80);
+  });
+
+  it('open on the tab of the editor, and go along with it', async () => {
+    const { pane, windows } = await mount({ tabs, location: `${edit}/tab/media` });
+    expect(active(pane)).to.deep.equal(['tab/media']);
+    windows.updateOne('w1', { location: `${edit}/tab/seo` });
+    await settle(pane);
+    expect(active(pane)).to.deep.equal(['tab/seo']);
+    // Looking around in the pane is not undone by something else that happens in the window.
+    tabsIn(pane)[0].click();
+    windows.updateOne('w1', { title: 'Another title' });
+    await settle(pane);
+    expect(active(pane)).to.deep.equal(['tab/content']);
+  });
+
+  it('leave out the ones without changes with Only changes, and stay put when the editor goes to one of those', async () => {
+    const { pane, windows, choose } = await mount({ tabs, onlyChanges: true, location: `${edit}/tab/media` });
+    await choose('v1');
+    expect(tabsIn(pane).map((tab) => tab.dataset.tab)).to.deep.equal(['tab/content', 'tab/media']);
+    windows.updateOne('w1', { location: `${edit}/tab/seo` });
+    await settle(pane);
+    expect(active(pane)).to.deep.equal(['tab/media']);
   });
 });
 

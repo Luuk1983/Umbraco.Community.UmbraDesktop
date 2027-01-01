@@ -251,6 +251,8 @@ the page itself rather than its address. It adds three things to the preview's p
 | `compare/published.controller.ts` | Hearing that a document was published. Umbraco only announces a save, so the package's server code sends this one |
 | `compare/rollback-right.ts` | Asking something in the page's own terms. The function runs in the frame, published on its window by `beside/realm.entrypoint.ts` |
 | `compare/values/editor.element.ts` | One of Umbraco's property editors on the desktop page, read-only, with a value of your own |
+| `compare/values/stand-in.ts` | Putting something of your own where a block stands in a rich text, without the editor noticing |
+| `compare/tabs.ts` | Knowing which tab the owner has open, off its address |
 
 An element like this may write to the owner, because the work then sits in the owner, which guards it.
 It still holds nothing itself.

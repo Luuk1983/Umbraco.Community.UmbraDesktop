@@ -2,14 +2,12 @@ import { isEmptyValue } from '../field-diff';
 import type { UmbraDesktopCompareLookup } from '../lookup';
 import type { UmbraDesktopCompareVariant } from '../rows';
 import type { UmbraDesktopBlockDifference, UmbraDesktopFieldDifference } from '../types';
-import { BLOCK_TINT, FIELD_TINT, markedStyles } from './marked';
+import { BLOCK_EDGE, BLOCK_TINT, fieldLine, markedStyles } from './marked';
 import './value.element.js';
 import { css, customElement, html, nothing, property, repeat, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
+import '@umbraco-cms/backoffice/property';
 import '@umbraco-cms/backoffice/ufm';
-
-/** Up to this many changed blocks are open from the start; more than that and the list is easier folded. */
-const OPEN_LIMIT = 10;
 
 /** Stands in a term for the block's name, which is an element and not a word. */
 const NAME_PLACE = '\u0000';
@@ -23,8 +21,8 @@ interface BlockField {
 }
 
 /**
- * The blocks of a field in the other version, each opening to its own fields. One that differs is yellow,
- * and one that is only in the editor is a dashed line, since it is not in this version. The fields are drawn
+ * The blocks of a field in the other version, closed as they are in the editor, and each opening to its own
+ * fields. One that differs is yellow, and one that is only in the editor is a dashed line, since it is not in this version. The fields are drawn
  * by the same element that draws a page's, so a block in a block works however deep.
  */
 @customElement('umbradesktop-compare-blocks')
@@ -46,11 +44,11 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   lookup?: UmbraDesktopCompareLookup;
 
   /**
-   * The blocks somebody opened or closed, by key. The fields of a closed one are not drawn: with a page
-   * full of blocks, that is hundreds of editors nobody looks at.
+   * The blocks somebody opened, by key. The fields of a closed one are not drawn: with a page full of blocks,
+   * that is hundreds of editors nobody looks at.
    */
   @state()
-  private _toggled: ReadonlyMap<string, boolean> = new Map();
+  private _open: ReadonlySet<string> = new Set();
 
   /**
    * What is not the same about a block besides its fields, which are marked where they are.
@@ -133,14 +131,13 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   /**
    * One block of this version.
    * @param block The block.
-   * @param startsOpen Whether it is open until somebody closes it.
    * @returns The template.
    */
-  #block(block: UmbraDesktopBlockDifference, startsOpen: boolean) {
-    const open = this._toggled.get(block.key) ?? startsOpen;
+  #block(block: UmbraDesktopBlockDifference) {
+    const open = this._open.has(block.key);
     const onToggle = (event: Event) => {
       const now = (event.target as HTMLDetailsElement).open;
-      if (now !== open) this._toggled = new Map(this._toggled).set(block.key, now);
+      if (now !== open) this._open = new Set(now ? [...this._open, block.key] : [...this._open].filter((key) => key !== block.key));
     };
     const remarks = this.#remarks(block);
     const icon = this.lookup?.typeOf(block.typeKey)?.icon;
@@ -166,7 +163,7 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   }
 
   /**
-   * One field of a block.
+   * One field of a block, in the layout Umbraco draws the fields of a page in.
    * @param shown The field.
    * @param block The block it is in.
    * @returns The template.
@@ -178,9 +175,10 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
       ...(isSetting ? [this.localize.term('umbraDesktop_compareSettings')] : []),
       ...(field.culture ? [this.lookup?.languageName(field.culture) ?? field.culture] : []),
     ];
-    return html`<div class="field ${same ? '' : 'differs'}">
-      <div class="label">${label}${about.length ? html` <span class="about">${this.localize.list(about)}</span>` : nothing}</div>
+    return html`<umb-property-layout class="field ${same ? '' : 'differs'}" .label=${label}>
+      ${about.length ? html`<span slot="description" class="about">${this.localize.list(about)}</span>` : nothing}
       <umbradesktop-compare-value
+        slot="editor"
         .editorAlias=${field.editorAlias}
         .older=${field.before}
         .newer=${same ? field.before : field.after}
@@ -189,22 +187,27 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
         .variant=${field.culture ? { culture: field.culture, segment: field.segment } : this.variant}
         .inBlock=${true}
         .lookup=${this.lookup}></umbradesktop-compare-value>
-    </div>`;
+    </umb-property-layout>`;
   }
 
   override render() {
-    const rewritten = this.blocks.filter((block) => this.#isRewritten(block)).length;
     return repeat(
       this.blocks,
       (block) => block.key,
-      (block) => (block.presence === 'added' ? this.#ghost(block) : this.#block(block, this.#isRewritten(block) && rewritten <= OPEN_LIMIT)),
+      (block) => (block.presence === 'added' ? this.#ghost(block) : this.#block(block)),
     );
   }
 
   static override styles = [
     markedStyles,
     css`
+      /* In a rich text this is in the middle of an element that selects as a whole and does not wrap. */
+      :host {
+        white-space: normal;
+        user-select: text;
+      }
       .block {
+        overflow: clip;
         border: 1px solid var(--uui-color-border);
         border-radius: var(--uui-border-radius);
         background: var(--uui-color-surface);
@@ -219,6 +222,9 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
         min-height: var(--uui-size-14);
         box-sizing: border-box;
         padding: var(--uui-size-space-2) var(--uui-size-space-3);
+      }
+      .block.differs {
+        border-color: ${BLOCK_EDGE};
       }
       .differs > .head {
         background: ${BLOCK_TINT};
@@ -264,29 +270,23 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
         max-width: 50%;
         text-align: right;
       }
-      .about {
-        font-weight: 400;
-      }
       .ghost {
         border-style: dashed;
         background: none;
         color: var(--uui-color-text-alt);
       }
       .inner {
+        padding: 0 var(--uui-size-space-5);
         border-top: 1px solid var(--uui-color-divider);
       }
       .field {
-        padding: var(--uui-size-space-3);
+        position: relative;
+        padding: var(--uui-size-space-4) 0;
       }
-      .field + .field {
-        border-top: 1px solid var(--uui-color-divider);
-      }
-      .field.differs {
-        background: ${FIELD_TINT};
-      }
-      .label {
-        margin-bottom: var(--uui-size-space-1);
-        font-weight: 700;
+      .field.differs::before {
+        ${fieldLine('var(--uui-size-space-5)')}
+        top: var(--uui-size-space-4);
+        bottom: var(--uui-size-space-4);
       }
     `,
   ];

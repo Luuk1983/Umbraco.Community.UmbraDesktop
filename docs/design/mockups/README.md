@@ -78,3 +78,5 @@ Later mockups, one set per feature, named after the design doc they belong to:
 - **[compare/redesign.html](./compare/redesign.html)**: the Compare pane redesigned after the first build (2026-12-31):
   the changes or the whole older version, in Umbraco's own editors and field layout, level with the editor beside it, and
   what it does when restoring. Built by `compare/_build/redesign.cjs`; static.
+- **[compare/fields.html](./compare/fields.html)**: the fields of that pane as they look in the editor (2027-01-01), with
+  tabs, icon buttons and a block that opens in a text, for §15 of the same document. Built by `compare/_build/fields.cjs`; static.

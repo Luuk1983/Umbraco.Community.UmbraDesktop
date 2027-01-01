@@ -6,7 +6,7 @@
 > compare with: put an older version back in your editor, or combine a colleague's changes with yours.
 
 - **Status:** Step 1 is built, and built again after using it: where §14 says something else than §3, §5, §6 or §13,
-  §14 holds. Steps 2 and 3 are not built. The four
+  §14 holds, and §15 over §14 for how the fields look. Steps 2 and 3 are not built. The four
   uncertain points were tried on a running 17.7.1 site first and hold (§9). Other facts about Umbraco are read in
   its source at 17.6.0
 - **Date:** 2026-12-29
@@ -16,7 +16,8 @@
   [#31](https://github.com/Luuk1983/Umbraco.Community.UmbraDesktop/issues/31)
 - **Builds on:** [attached windows](2026-09-27-attached-windows-design.md) and the
   [overwrite guard](2026-09-08-overwrite-guard-design.md). Replaces §10 of the latter
-- **Mockup:** [`mockups/compare/redesign.html`](mockups/compare/redesign.html) for §14,
+- **Mockup:** [`mockups/compare/fields.html`](mockups/compare/fields.html) for §15,
+  [`mockups/compare/redesign.html`](mockups/compare/redesign.html) for §14,
   [`mockups/2026-12-29-compare.html`](mockups/2026-12-29-compare.html) for the first design and for step 2
 - **Target:** `v17/main` first, then merged up
 
@@ -515,3 +516,38 @@ What came up while building:
 - **The tabs of the page are headings** above the groups, when it has more than one.
 
 Not tried: Umbraco 18 and 19, segments, editors of other packages, and a screen reader.
+
+## 15. The fields, after using it again
+
+Luuk used the redesign on 2027-01-01. The header, the switch and the footer were fine. The fields were "a complete blur of
+fields and colors and headers": every field that differs was a yellow area with a line above it and a row of buttons under
+it, and its blocks were yellow in yellow. This was decided with a [mockup](mockups/compare/fields.html).
+
+**The fields look as they do in the editor.** White, with Umbraco's own spacing and no lines between them. So what stands out
+is only what is different.
+
+**A field that differs has one yellow line beside it.** Inside it only the words or the block that differ are yellow. This
+replaces the yellow background of §14.
+
+**Restore and Show in editor are icons next to the name of the field,** in the slot where Umbraco has its own menu in the editor.
+The words are in the tooltip, and a screen reader hears them with the name of the field.
+
+**The pane has the tabs of the page,** which §14 had as headings in one long list. A yellow dot says which ones have something that
+differs. The pane goes along when the editor goes to another tab. Choosing a tab in the pane leaves the editor where it is.
+**Only changes** leaves out the tabs without any, and the pane then stays where it is when the editor goes to one of those.
+
+**A block opens where it stands, also in a rich text.** The block was shown in the text, and again under it with its fields, and
+nobody could tell why there were two. All blocks are closed at first, as in the editor.
+
+**The name of the page is above the tabs,** where the editor has it, and only when it differs.
+
+### What the build taught
+
+- **A rich text lets something stand in for a block.** Core draws a block as an element of its own, `umb-rte-block`, and
+  the editor only watches the text around it. What is added to the element's shadow root is not noticed and not undone
+  (`values/stand-in.ts`). A block in the middle of a sentence is another element without room to open, so that one is listed
+  under the text, and so is a block that an editor of somebody else does not draw this way.
+- **Core leaves the first view out of the address.** A tab is at `…/en-US/tab/content`, and only after somebody pressed
+  **Content** at `…/en-US/view/content/tab/content`. The first version of the code knew only the second.
+- **UUI's tab group is as high as what it is in,** and reports a `ResizeObserver` loop of its own in a test. Umbraco's layout
+  hides the first; here it needs `height: auto`.

@@ -2,6 +2,7 @@ import type { UmbraDesktopCompareEditor } from '../editors';
 import type { UmbraDesktopCompareVariant } from '../rows';
 import type { UmbraDesktopTextPart } from '../text-diff';
 import { highlightIn } from './highlight';
+import { standIn } from './stand-in';
 import type { PropertyValues } from '@umbraco-cms/backoffice/external/lit';
 import { css, customElement, html, property, state } from '@umbraco-cms/backoffice/external/lit';
 import { createExtensionElement } from '@umbraco-cms/backoffice/extension-api';
@@ -14,6 +15,9 @@ import { UmbVariantContext, UmbVariantId } from '@umbraco-cms/backoffice/variant
 
 /** Fired when the editor could not be built, so whoever placed it can show the value another way. */
 export const UMBRADESKTOP_COMPARE_EDITOR_FAILED_EVENT = 'umbradesktop-compare-editor-failed';
+
+/** Fired when the editor does not draw some of the blocks it was given stand-ins for, with their keys. */
+export const UMBRADESKTOP_COMPARE_BLOCKS_MISSING_EVENT = 'umbradesktop-compare-blocks-missing';
 
 /** The alias the one value goes by, which nothing shows. */
 const PROPERTY_ALIAS = 'value';
@@ -61,6 +65,13 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
   @property({ attribute: false })
   parts?: ReadonlyArray<UmbraDesktopTextPart>;
 
+  /**
+   * What stands in for blocks in a rich text, by the key of the block. The same map as long as it is about
+   * the same blocks, since another one puts all of them in again.
+   */
+  @property({ attribute: false })
+  standIns?: ReadonlyMap<string, HTMLElement>;
+
   /** The editor's element, once it has been built. */
   @state()
   private _element?: UmbPropertyEditorUiElement;
@@ -78,6 +89,9 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
   /** Takes the marks in the text away. */
   #unmark?: () => void;
 
+  /** Gives the blocks that something stands in for back to the editor. */
+  #giveBack?: () => void;
+
   /** The editor that is built or being built, so the same one is not built twice. */
   #building?: string;
 
@@ -88,10 +102,13 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
   }
 
   /**
-   * Stop a click before anything in the editor hears it.
+   * Stop a click before anything in the editor hears it. What stands in for a block is not the editor's, and
+   * is there to be pressed; an editor inside that has a listener like this of its own.
    * @param event The click.
    */
   #onClick = (event: Event) => {
+    const path = event.composedPath();
+    if (this.standIns && [...this.standIns.values()].some((element) => path.includes(element))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -115,11 +132,30 @@ export class UmbraDesktopCompareEditorElement extends UmbLitElement {
     super.updated(changed);
     this.#unmark?.();
     this.#unmark = this._element && this.parts ? highlightIn(this, this.parts) : undefined;
+    // A new value has the editor draw its blocks again.
+    if (changed.has('standIns') || changed.has('value') || changed.has('_element')) this.#placeStandIns();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#unmark?.();
+    this.#giveBack?.();
+    this.#giveBack = undefined;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Moved rather than made: an open block takes the editors in it along when it is put in again.
+    if (this.hasUpdated) this.#placeStandIns();
+  }
+
+  /** Put what stands in for a block where that block is, and say so of the ones the editor does not draw. */
+  #placeStandIns(): void {
+    this.#giveBack?.();
+    this.#giveBack =
+      this._element && this.standIns
+        ? standIn(this, this.standIns, (detail) => this.dispatchEvent(new CustomEvent(UMBRADESKTOP_COMPARE_BLOCKS_MISSING_EVENT, { detail })))
+        : undefined;
   }
 
   /**
