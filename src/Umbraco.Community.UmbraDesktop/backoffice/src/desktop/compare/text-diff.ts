@@ -1,3 +1,4 @@
+import { blockKeyOf } from './block-key';
 import { diffArrays, diffWordsWithSpace } from 'diff';
 
 /**
@@ -186,9 +187,10 @@ function isEmptyParagraph(node: Node | null): boolean {
 /**
  * Markup in one fixed form, so two versions compare equal when nobody changed anything.
  *
- * Three things differ without anybody having made them: the empty paragraph the editor adds by
+ * Four things differ without anybody having made them: the empty paragraph the editor adds by
  * itself after a block at the end (design §9), white space between two paragraphs, which an editor
- * that rewrites the markup drops, and the order of an element's attributes.
+ * that rewrites the markup drops, the order of an element's attributes, and the second key Umbraco 19
+ * writes on a block from before (`block-key.ts`).
  * @param markup The stored markup.
  * @returns The markup to compare by.
  */
@@ -207,6 +209,9 @@ export function canonicalMarkup(markup: string): string {
     attributes.forEach((a) => parent.removeAttribute(a.name));
     attributes.forEach((a) => parent.setAttribute(a.name, a.value));
   };
+  body.querySelectorAll(BLOCK_ELEMENT).forEach((el) => {
+    if (el.getAttribute('data-key') === el.getAttribute('data-content-key')) el.removeAttribute('data-key');
+  });
   tidy(body);
   while (body.lastChild && (blank(body.lastChild) || isEmptyParagraph(body.lastChild))) body.lastChild.remove();
   return body.innerHTML;
@@ -218,7 +223,17 @@ export function canonicalMarkup(markup: string): string {
  * @returns The keys.
  */
 export function namedBlocks(markup: string): string[] {
-  return [...parse(markup).querySelectorAll(BLOCK_ELEMENT)].map((el) => el.getAttribute('data-content-key') ?? '');
+  return [...parse(markup).querySelectorAll(BLOCK_ELEMENT)].map(blockKeyOf);
+}
+
+/**
+ * The keys of the blocks that have a place of their own in a rich text. One in the middle of a sentence is
+ * another element, and has no room to open.
+ * @param markup The stored markup.
+ * @returns The keys.
+ */
+export function placedBlockKeys(markup: string): string[] {
+  return [...parse(markup).querySelectorAll(`umb-rte-block${BLOCK_ELEMENT}`)].map(blockKeyOf);
 }
 
 /**

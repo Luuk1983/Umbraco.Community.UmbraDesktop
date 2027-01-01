@@ -1,3 +1,4 @@
+import { blockKey } from './block-key';
 import { sameCanonical } from './canonical';
 import type {
   UmbraDesktopBlockDifference,
@@ -17,10 +18,14 @@ import type {
 
 /** One place in a layout. Blocks migrated from an older Umbraco may still be named by their UDI. */
 interface LayoutEntry {
+  /** The key of the place itself, which Umbraco has since 19. */
+  key?: string | null;
   contentKey?: string | null;
   contentUdi?: string | null;
   settingsKey?: string | null;
   settingsUdi?: string | null;
+  /** Whether the content is an item of the Library, of which the page stores nothing but the key. */
+  isExternalContent?: boolean | null;
   areas?: ReadonlyArray<{ key: string; items?: ReadonlyArray<LayoutEntry> }> | null;
 }
 
@@ -42,7 +47,12 @@ export interface UmbraDesktopBlockValue {
 
 /** One block as it sits in one version. */
 interface PlacedBlock {
+  /** What it is known by, see `blockKey`. */
   key: string;
+  /** The key of its content, which is what `expose` names. */
+  contentKey: string;
+  /** Whether that content is an item of the Library. */
+  inLibrary: boolean;
   /** What it sits in: the block and area above it, or nothing at the top. */
   container: string;
   /** The rest of its layout entry, its keys and its areas left out. */
@@ -85,11 +95,13 @@ function placedBlocks(value: UmbraDesktopBlockValue | null | undefined, order?: 
   const found: PlacedBlock[] = [];
   const walk = (entries: ReadonlyArray<LayoutEntry> | null | undefined, container: string) => {
     for (const entry of entries ?? []) {
-      const { contentKey, contentUdi, settingsKey, settingsUdi, areas, ...place } = entry;
-      const key = contentKey ?? contentUdi ?? '';
-      const content = contents.get(key);
+      const { key: placeKey, contentKey: ownKey, contentUdi, settingsKey, settingsUdi, isExternalContent, areas, ...place } = entry;
+      const contentKey = ownKey ?? contentUdi ?? '';
+      const key = blockKey(placeKey, contentKey);
+      const inLibrary = !!isExternalContent;
+      const content = inLibrary ? { contentTypeKey: '' } : contents.get(contentKey);
       if (!content) continue;
-      found.push({ key, container, place, content, settings: settings.get(settingsKey ?? settingsUdi ?? '') });
+      found.push({ key, contentKey, inLibrary, container, place, content, settings: settings.get(settingsKey ?? settingsUdi ?? '') });
       for (const area of areas ?? []) walk(area.items, `${key}/${area.key}`);
     }
   };
@@ -148,7 +160,7 @@ function movedBlocks(before: ReadonlyArray<PlacedBlock>, after: ReadonlyArray<Pl
 
 /**
  * The languages in which a block came into view or went out of it.
- * @param key The block.
+ * @param key The key of its content.
  * @param before The other version's value.
  * @param after The editor's value.
  * @returns One entry per language and segment that changed.
@@ -197,10 +209,11 @@ export function diffBlocks(
     const fields = diffFields(old?.content.values ?? [], now?.content.values ?? []);
     const settings = diffFields(old?.settings?.values ?? [], now?.settings?.values ?? []);
     const layoutChanged = both && !sameCanonical(old.place, now.place);
-    const shown = both ? shownChanges(block.key, valueBefore, valueAfter) : [];
+    const shown = both ? shownChanges(block.contentKey, valueBefore, valueAfter) : [];
     return {
       key: block.key,
       typeKey: block.content.contentTypeKey,
+      libraryKey: block.inLibrary ? block.contentKey : undefined,
       settingsTypeKey: (now?.settings ?? old?.settings)?.contentTypeKey,
       presence: both ? 'both' : now ? 'added' : 'removed',
       moved: moved.get(block.key),

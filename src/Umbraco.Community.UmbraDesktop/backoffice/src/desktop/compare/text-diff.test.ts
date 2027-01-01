@@ -76,6 +76,12 @@ describe('canonicalMarkup', () => {
     expect(canonicalMarkup('<a href="/x" title="t">a</a>')).to.equal(canonicalMarkup('<a title="t" href="/x">a</a>'));
   });
 
+  it('sees no difference in the key Umbraco 19 adds to a block from before', () => {
+    const before = '<umb-rte-block data-content-key="k"></umb-rte-block>';
+    expect(canonicalMarkup('<umb-rte-block data-key="k" data-content-key="k"></umb-rte-block>')).to.equal(canonicalMarkup(before));
+    expect(canonicalMarkup('<umb-rte-block data-key="p" data-content-key="k"></umb-rte-block>')).to.not.equal(canonicalMarkup(before));
+  });
+
   it('keeps the space between two words that each have their own markup', () => {
     expect(canonicalMarkup('<p><b>a</b> <i>b</i></p>')).to.not.equal(canonicalMarkup('<p><b>a</b><i>b</i></p>'));
   });

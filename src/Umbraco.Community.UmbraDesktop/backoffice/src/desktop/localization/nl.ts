@@ -398,6 +398,7 @@ export default {
     compareBlockMoved: 'Een blok is in de tekst verplaatst',
     compareSettings: 'Instellingen',
     compareBlock: 'Blok',
+    compareBlockLibrary: 'Item uit de bibliotheek',
     compareBlockOnlyYours: '“%0%” staat alleen in je editor',
     compareBlockGone: 'Niet in je editor',
     compareBlockElsewhere: 'Op een andere plek in je editor',

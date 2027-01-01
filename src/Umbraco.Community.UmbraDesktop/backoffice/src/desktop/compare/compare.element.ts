@@ -11,6 +11,7 @@ import { restoreInto } from './apply';
 import { UmbraDesktopCompareEditors } from './editors';
 import { diffBlocksOf, toComparable } from './field-diff';
 import { UmbraDesktopCompareTypes } from './labels';
+import { UmbraDesktopCompareLibrary } from './library';
 import type { UmbraDesktopCompareLookup } from './lookup';
 import { mayReadProperty } from './property-right';
 import type { UmbraDesktopCompareUser } from './property-right';
@@ -100,6 +101,9 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
 
   /** Finds the editor of each field. A property for the same reason. */
   public editors: Pick<UmbraDesktopCompareEditors, 'get' | 'load'> = new UmbraDesktopCompareEditors(this);
+
+  /** Finds the Library items that blocks show. A property for the same reason. */
+  public library: Pick<UmbraDesktopCompareLibrary, 'get' | 'load'> = new UmbraDesktopCompareLibrary(this);
 
   /** How long to wait after the last keystroke, in ms. A property so a test need not wait that long. */
   public typingPause = TYPING_PAUSE_MS;
@@ -273,6 +277,7 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   #newLookup(): UmbraDesktopCompareLookup {
     return {
       typeOf: (key) => this.types.get(key),
+      libraryItem: (key, culture) => this.library.get(key, culture),
       editorOf: (dataTypeKey) => {
         const editor = dataTypeKey ? this.editors.get(dataTypeKey) : undefined;
         // A site can have fields of a package that is gone. Their values are then put in words.
@@ -543,16 +548,19 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
   }
 
   /**
-   * Get the types of the blocks in the fields, for their names, their icons and their editors. The fields
+   * Get the types of the blocks in the fields, for their names, their icons and their editors, and the
+   * items of the Library some of them show. The fields
    * are on screen already, and are drawn again when these arrive.
    * @param rows The fields.
    */
   async #nameTheBlocks(rows: ReadonlyArray<UmbraDesktopCompareRow>): Promise<void> {
     const types = new Set<string>();
+    const items = new Set<string>();
     const collect = (fields: ReadonlyArray<UmbraDesktopFieldDifference>) => {
       for (const field of fields) {
         for (const block of diffBlocksOf(field.before, field.after)) {
           types.add(block.typeKey);
+          if (block.libraryKey) items.add(block.libraryKey);
           if (block.settingsTypeKey) types.add(block.settingsTypeKey);
           collect(block.fields);
           collect(block.settings);
@@ -560,10 +568,10 @@ export class UmbraDesktopCompareElement extends UmbLitElement {
       }
     };
     collect(rows);
-    const typesLoaded = await this.types.load(types);
+    const [typesLoaded, itemsLoaded] = await Promise.all([this.types.load(types), this.library.load(items)]);
     const inBlocks = [...types].flatMap((key) => this.types.get(key)?.fields ?? []);
     const editorsLoaded = await this.editors.load(inBlocks.map((field) => field.dataTypeKey ?? ''));
-    if (typesLoaded || editorsLoaded) this._lookup = this.#newLookup();
+    if (typesLoaded || itemsLoaded || editorsLoaded) this._lookup = this.#newLookup();
   }
 
   // ---- What somebody does in the pane -------------------------------------------------------------

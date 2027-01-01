@@ -49,6 +49,7 @@ async function mount(props: Partial<UmbraDesktopCompareValueElement>, lookup: Pa
     mayView: () => true,
     fileExists: async () => true,
     onlyChanges: false,
+    libraryItem: () => undefined,
     ...lookup,
   };
   Object.assign(element, { lookup: all, editorAlias: 'Umbraco.TextBox' }, props);
@@ -179,6 +180,15 @@ describe('blocks of the other version', () => {
     expect(name.value).to.deep.include({ text: 'First', by: 'Anna' });
   });
 
+  it('calls a block from the Library by the name of its item, and has nothing in it to open', async () => {
+    const shared = (...items: string[]) => ({ ...list(), layout: { 'Umbraco.BlockList': items.map((key) => ({ key: `p-${key}`, contentKey: key, isExternalContent: true })) } });
+    const libraryItem = (key: string) => (key === 'gone' ? undefined : { name: `Item ${key}`, icon: 'icon-quote' });
+    const element = await mount({ editorAlias: 'Umbraco.BlockList', older: shared('one', 'gone'), newer: shared('two', 'gone') }, { libraryItem });
+    const blocks = all(element.shadowRoot!, '.block');
+    expect(blocks.map(text)).to.deep.equal(['“ Item two ” is only in your editor', 'Item one Not in your editor', 'Library item']);
+    expect(all(element.shadowRoot!, 'details')).to.have.length(0);
+  });
+
   it('leaves out a field this person may not see', async () => {
     const element = await mount({ editorAlias: 'Umbraco.BlockList', older, newer }, { mayView: (key) => key !== 'q-text' });
     for (const summary of all(element.shadowRoot!, 'summary') as HTMLElement[]) summary.click();
@@ -243,6 +253,16 @@ describe('blocks in a rich text of the other version', () => {
     element.same = true;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(inPlace(element, 'b')).to.equal(null);
+  });
+
+  it('marks a block from the Library where it stands', async () => {
+    const shared = (key: string) => ({
+      markup: `<p>Text</p><umb-rte-block data-key="p" data-content-key="${key}"></umb-rte-block>`,
+      blocks: { layout: { 'Umbraco.RichText': [{ key: 'p', contentKey: key, isExternalContent: true }] }, contentData: [], settingsData: [], expose: [] },
+    });
+    const element = await show(shared('one'), shared('two'), { ...inEditor, libraryItem: (key) => ({ name: `Item ${key}` }) });
+    expect(text(inPlace(element, 'one')!)).to.equal('Item one Not in your editor');
+    expect(text(listed(element)!)).to.equal('“ Item two ” is only in your editor');
   });
 
   it('lists under the text what has no place of its own in it', async () => {

@@ -60,10 +60,12 @@ export interface UmbraDesktopBlockShown {
 
 /** One block in two versions. */
 export interface UmbraDesktopBlockDifference {
-  /** The block's own key, which stays with it through every version. */
+  /** What the block is known by, which stays with it through every version. See `blockKey`. */
   key: string;
-  /** The key of its element type, for its name and its fields' labels. */
+  /** The key of its element type, for its name and its fields' labels. Empty for an item of the Library. */
   typeKey: string;
+  /** The key of the Library item it shows, when its content is not its own. It then has no fields here. */
+  libraryKey?: string;
   /** The key of its settings' element type, when it has settings. */
   settingsTypeKey?: string;
   /** Which of the two versions have it. */

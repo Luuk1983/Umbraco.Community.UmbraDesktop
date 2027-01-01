@@ -70,11 +70,13 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
   }
 
   /**
-   * What a block is called: the way its data type says, as on the page, and otherwise by its type.
+   * What a block is called: the way its data type says, as on the page, and otherwise by its type. One that
+   * shows an item of the Library has the name of that item, as in the editor.
    * @param block The block.
    * @returns The template.
    */
   #name(block: UmbraDesktopBlockDifference) {
+    if (block.libraryKey) return html`${this.#libraryItem(block)?.name || this.localize.term('umbraDesktop_compareBlockLibrary')}`;
     const settings = this.lookup?.editorOf(this.dataTypeKey)?.config.find((setting) => setting.alias === 'blocks')?.value;
     const label = Array.isArray(settings)
       ? (settings as Array<{ contentElementTypeKey?: string; label?: string }>).find((type) => type.contentElementTypeKey === block.typeKey)?.label
@@ -86,6 +88,15 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
         fields.filter((field) => field.culture === null || field.culture === this.variant?.culture).map((field) => [field.alias, field[side]]),
       );
     return html`<umb-ufm-render inline .markdown=${label} .value=${{ ...values(block.fields), $settings: values(block.settings) }}></umb-ufm-render>`;
+  }
+
+  /**
+   * The item of the Library a block shows.
+   * @param block The block.
+   * @returns The item, or undefined when the block has content of its own or the item is not there.
+   */
+  #libraryItem(block: UmbraDesktopBlockDifference) {
+    return block.libraryKey ? this.lookup?.libraryItem(block.libraryKey, this.variant?.culture) : undefined;
   }
 
   /**
@@ -140,7 +151,7 @@ export class UmbraDesktopCompareBlocksElement extends UmbLitElement {
       if (now !== open) this._open = new Set(now ? [...this._open, block.key] : [...this._open].filter((key) => key !== block.key));
     };
     const remarks = this.#remarks(block);
-    const icon = this.lookup?.typeOf(block.typeKey)?.icon;
+    const icon = this.#libraryItem(block)?.icon ?? this.lookup?.typeOf(block.typeKey)?.icon;
     const head = html`${icon ? html`<umb-icon name=${icon} aria-hidden="true"></umb-icon>` : nothing}
       <span class="name">${this.#name(block)}</span>
       ${this.#isRewritten(block) ? html`<span class="spoken">${this.localize.term('umbraDesktop_compareDiffers')}</span>` : nothing}

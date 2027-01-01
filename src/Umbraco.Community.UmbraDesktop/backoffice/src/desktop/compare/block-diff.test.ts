@@ -152,3 +152,32 @@ describe('diffBlocks', () => {
     expect(found.map((b) => [b.key, b.presence])).to.deep.equal([['a', 'both'], ['b', 'removed']]);
   });
 });
+
+describe('blocks as Umbraco 19 stores them', () => {
+  const entry = (key: string, contentKey: string, isExternalContent = false) => ({ key, contentKey, settingsKey: null, isExternalContent });
+  const list = (layout: unknown[], own: string[] = []) => ({
+    layout: { 'Umbraco.BlockList': layout },
+    contentData: own.map((key) => ({ key, contentTypeKey: 'type', values: [] })),
+    settingsData: [],
+    expose: [],
+  });
+
+  it('knows a block from before the upgrade, whose place had no key of its own', () => {
+    const older = list([{ contentKey: 'a', settingsKey: null }], ['a']);
+    expect(said(older, list([entry('a', 'a')], ['a']))).to.deep.equal({});
+  });
+
+  it('shows a block whose content is in the Library, which is not stored on the page', () => {
+    const [block] = diff(list([entry('p', 'item', true)]), list([entry('p', 'item', true)]));
+    expect([block.libraryKey, block.presence, block.same, block.fields]).to.deep.equal(['item', 'both', true, []]);
+  });
+
+  it('sees that another item of the Library is in the same place', () => {
+    expect(said(list([entry('p', 'one', true)]), list([entry('p', 'two', true)]))).to.deep.equal({ 'p/one': 'removed', 'p/two': 'added' });
+  });
+
+  it('tells apart two blocks that show the same item', () => {
+    const once = list([entry('p', 'item', true)]);
+    expect(said(once, list([entry('p', 'item', true), entry('q', 'item', true)]))).to.deep.equal({ 'q/item': 'added' });
+  });
+});

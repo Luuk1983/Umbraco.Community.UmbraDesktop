@@ -13,6 +13,7 @@ namespace Umbraco.Community.UmbraDesktop.Tests.ServerEvents;
 public class DocumentPublishEventSenderTests
 {
     private readonly List<ServerEvent> _sent = [];
+    private readonly List<string?> _paths = [];
 
     /// <summary>A publish is announced as a document event of the package's own type.</summary>
     [Fact]
@@ -25,6 +26,21 @@ public class DocumentPublishEventSenderTests
 
         Assert.Equal([first.Key, second.Key], _sent.Select(e => e.Key));
         Assert.All(_sent, e => Assert.Equal(("Umbraco:CMS:Document", "Published"), (e.EventSource, e.EventType)));
+    }
+
+    /// <summary>
+    /// Umbraco is told where the document is, so it can hold the event back from people whose start nodes
+    /// do not include it.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SaysWhereTheDocumentIs()
+    {
+        var document = Document();
+        document.Path.Returns("-1,1054,1060");
+
+        await Sender().HandleAsync(new ContentPublishedNotification(document, new EventMessages()), CancellationToken.None);
+
+        Assert.Equal("-1,1054,1060", Assert.Single(_paths));
     }
 
     /// <summary>Taking a page offline is announced too, since what is live changed.</summary>
@@ -67,7 +83,8 @@ public class DocumentPublishEventSenderTests
     private DocumentPublishEventSender Sender()
     {
         var router = Substitute.For<IServerEventRouter>();
-        router.RouteEventAsync(Arg.Do<ServerEvent>(_sent.Add)).Returns(Task.CompletedTask);
+        router.RouteEventAsync(Arg.Do<ServerEvent>(_sent.Add), Arg.Do<ServerEventRoutingContext>(context => _paths.Add(context.EntityPath)))
+            .Returns(Task.CompletedTask);
         return new DocumentPublishEventSender(router);
     }
 }

@@ -491,7 +491,7 @@ Three things were tried on a running 17.7.1 site before anything was built.
    moment is too early. Publishing a saved page, and scheduled publishing, are not announced at all. So the package does it:
    `ServerEvents/DocumentPublishEventSender.cs` sends `Published` and `Unpublished` through Umbraco's own `IServerEventRouter`, as
    events about documents, so they reach the people who already hear of a save. Later versions of 17 also check start nodes there,
-   through a call 17.6.0 does not have, so that one is looked up when the site runs (`StartNodeEventRoute.cs`). Core's backoffice knows neither type
+   through a call 17.6.0 does not have, so that one is looked up when the site runs (`StartNodeEventRoute.cs`, until 19: §16). Core's backoffice knows neither type
    and leaves them alone. Measured: the pane shows the new version 0.1 seconds after the publish. Asking the server every few
    seconds was the other way, and was not chosen.
 
@@ -557,3 +557,26 @@ nobody could tell why there were two. All blocks are closed at first, as in the 
 **Tried on 17.6.0,** the oldest version the package supports, on 2027-01-01: tabs, blocks in a list and in a text, following a
 publish with unsaved changes (0.15 seconds), restoring one field and all of them, an older version, a page that was taken offline and
 one that was never published, in Dutch and in all five themes. It looks and works as on 17.7.1.
+
+## 16. On Umbraco 18 and 19
+
+Merged up on 2027-01-01 and tried on 18.2.1 and 19.0.0, with the same pages and the same steps as on 17.
+
+**18 needed nothing.** Its oldest supported version, 18.1.0, does not have the event call with start nodes either, so the lookup of
+§14 stays there.
+
+**19 has that call in every version,** so `StartNodeEventRoute.cs` is gone and the sender calls Umbraco itself.
+
+**19 stores blocks in another way,** which the tries found and no test did:
+
+- **The place of a block has a key of its own,** beside the key of its content. In the markup of a rich text it is
+  `data-key`. The editor adds it to a block from before the upgrade, with the key of the content as its value, and Compare then said "A block
+  moved in the text" after a restore. `block-key.ts` says when two blocks are the same one.
+- **A block can show an item of the Library.** The page then stores which item it is and no content, and a block without content was
+  skipped. So with another item in its place, Compare said "No differences". Such a block now has the name of its item, as
+  in the editor, and is marked when it was added, removed or exchanged. Two blocks can show the same item, and only the key of
+  the place tells those apart.
+- **What is in the item is not compared.** It is not part of the page and the same for every version of it, so there is nothing to
+  open and nothing to restore.
+
+Not tried on either: segments, editors of other packages, a screen reader, and a publish by a second person.

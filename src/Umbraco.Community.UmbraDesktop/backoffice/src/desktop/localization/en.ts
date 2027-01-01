@@ -416,6 +416,7 @@ export default {
     compareBlockMoved: 'A block moved in the text',
     compareSettings: 'Settings',
     compareBlock: 'Block',
+    compareBlockLibrary: 'Library item',
     compareBlockOnlyYours: '“%0%” is only in your editor',
     compareBlockGone: 'Not in your editor',
     compareBlockElsewhere: 'Elsewhere in your editor',

@@ -46,6 +46,8 @@ editor beside it.
   not shown, because they are not in this version.
 - A **block** that differs is yellow, in a list and in a text. To see what is different in it, select the block.
   A dashed line stands for a block that is only in your editor.
+- A block that shows an item from the **Library** has the name of that item. You see whether it is the same item,
+  and not what changed in the item itself: that is not part of this page.
 - The **name** of the page is above the fields, and only when it is different.
 
 What you can do:

@@ -33,6 +33,19 @@ describe('standing in for a block', () => {
     expect(drawn.shadowRoot!.adoptedStyleSheets).to.have.length(0);
   });
 
+  it('finds the right one of two blocks that show the same item of the Library', async () => {
+    const [first, second] = ['p', 'q'].map((key) => {
+      const element = block('item');
+      element.setAttribute('data-key', key);
+      host.append(element);
+      return element;
+    });
+    const ours = document.createElement('div');
+    standIn(host, new Map([['q/item', ours]]), () => undefined);
+    expect(second.shadowRoot!.contains(ours)).to.equal(true);
+    expect(first.shadowRoot!.childElementCount).to.equal(1);
+  });
+
   it('says which blocks the editor does not draw, so they can be shown another way', async () => {
     host.append(block('a'));
     const missing: string[][] = [];

@@ -1,3 +1,5 @@
+import { blockKeyOf } from '../block-key';
+
 /**
  * Puts something of ours where a block stands in a rich text that is shown in its own editor.
  *
@@ -29,7 +31,7 @@ const OURS = ['pointerdown', 'mousedown', 'mouseup', 'keydown', 'keypress', 'key
  */
 function blocksIn(root: ParentNode, found = new Map<string, Element>()): Map<string, Element> {
   for (const element of root.querySelectorAll('*')) {
-    const key = element.localName === 'umb-rte-block' && element.getAttribute('data-content-key');
+    const key = element.localName === 'umb-rte-block' && blockKeyOf(element);
     if (key) {
       // Not into the block: a block can hold a rich text of its own, with blocks of its own.
       if (element.shadowRoot) found.set(key, element);

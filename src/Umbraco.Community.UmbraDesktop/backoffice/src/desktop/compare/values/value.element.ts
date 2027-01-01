@@ -1,7 +1,7 @@
 import { diffBlocksOf, isEmptyValue, isRichText } from '../field-diff';
 import type { UmbraDesktopCompareLookup } from '../lookup';
 import type { UmbraDesktopCompareVariant } from '../rows';
-import { diffRichText, diffText } from '../text-diff';
+import { diffRichText, diffText, placedBlockKeys } from '../text-diff';
 import { markedStyles, markedText } from './marked';
 import { asWords, valueKind } from './value-kind';
 import './blocks.element.js';
@@ -18,12 +18,6 @@ const MARKUP_TERMS = {
   links: 'umbraDesktop_compareLinks',
   blocks: 'umbraDesktop_compareBlockMoved',
 } as const;
-
-/**
- * A block in the markup of a rich text that has a place of its own. One in the middle of a sentence is another
- * element, and has no room to open.
- */
-const PLACED_BLOCK = /<umb-rte-block(?=\s)[^>]*\sdata-content-key="([^"]+)"/g;
 
 /**
  * A field's value in the other version, looking the way it looked, with what is not the same in the editor
@@ -163,7 +157,7 @@ export class UmbraDesktopCompareValueElement extends UmbLitElement {
     const diff = diffRichText(markup(this.older), markup(this.newer));
     const blocks = diffBlocksOf(this.older, this.newer).filter((block) => !block.same);
     const editor = this.#editor();
-    const places = new Set(editor ? [...markup(this.older).matchAll(PLACED_BLOCK)].map(([, key]) => key) : []);
+    const places = new Set(editor ? placedBlockKeys(markup(this.older)) : []);
     const hasPlace = ({ key, presence }: (typeof blocks)[number]) => presence !== 'added' && places.has(key) && !this._unplaced.includes(key);
     const placed = this.#placed(this.same ? [] : blocks.filter(hasPlace));
     const listed = blocks.filter((block) => !hasPlace(block));
