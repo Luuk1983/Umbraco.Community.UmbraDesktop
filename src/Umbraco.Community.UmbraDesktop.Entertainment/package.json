@@ -34,7 +34,10 @@
 	"pnpm": {
 		"onlyBuiltDependencies": [
 			"esbuild"
-		]
+		],
+		"overrides": {
+			"svgo>css-select": "^7.0.0"
+		}
 	},
 	"-vs-binding": {
 		"ProjectOpened": [

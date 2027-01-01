@@ -445,6 +445,11 @@ Fabric.js, so an npm alert is almost always build or test tooling.
   generator (cross-spawn, js-yaml, semver), and the test runner's Chrome download (extract-zip,
   basic-ftp). Never override a backoffice dependency to clear one: the tests would then run against a
   backoffice that is not the floor.
+- If a parent's range holds the old version back and the parent is only a tool we run ourselves,
+  override it for that parent alone (`pnpm.overrides` in the package's `package.json`) and check the
+  tool's output is unchanged. Entertainment does this for svgo, whose newest release still asks for a
+  css-select with the vulnerable domutils: `pnpm run courts` must write the same file. Remove the
+  override once svgo asks for css-select 7 itself.
 - A CodeQL CSRF warning on a Management API controller is core's model: the token cookie is
   `SameSite=Strict`, as on every core controller.
 
