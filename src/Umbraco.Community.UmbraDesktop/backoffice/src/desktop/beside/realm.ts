@@ -15,6 +15,12 @@ const REALM_KEY = Symbol.for('umbraDesktop.realm');
 export interface UmbraDesktopRealm {
   /** The page's own `UmbModalToken` class. */
   UmbModalToken: object;
+  /**
+   * Asks, in the page's own terms, whether its person may roll its document back (`compare/rollback-right.ts`).
+   * A function of the page rather than of the desktop, because the answer comes from conditions that
+   * consume the page's contexts with the page's own classes.
+   */
+  watchRollbackRight?: (host: Element, report: (allowed: boolean) => void) => () => void;
 }
 
 /**

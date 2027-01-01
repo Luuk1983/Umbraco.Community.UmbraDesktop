@@ -264,6 +264,7 @@ export function parseSettings(raw: string | null): UmbraDesktopSettings {
     wallpaperFollowsTheme?: unknown;
     locale?: unknown;
     layout?: unknown;
+    compareOnlyChanges?: unknown;
   };
   if (payload.v !== 1) return fallback();
 
@@ -283,6 +284,7 @@ export function parseSettings(raw: string | null): UmbraDesktopSettings {
   // Assigned only when readable: an absent layout is the ordinary case, not a default to write.
   const layout = readLayout(payload.layout);
   if (layout) settings.layout = layout;
+  if (typeof payload.compareOnlyChanges === 'boolean') settings.compareOnlyChanges = payload.compareOnlyChanges;
   return settings;
 }
 
