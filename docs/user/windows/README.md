@@ -19,3 +19,5 @@ description: Working with windows, and how the desktop protects your work in the
   window or in a window of its own.
 - [Views beside the editor](views-beside-the-editor.md): keep a document's Info, or another of its
   views, open next to the editor while you edit.
+- [Compare](compare.md): see the published page or an older version beside your editor, with what is
+  different marked, and put it back.

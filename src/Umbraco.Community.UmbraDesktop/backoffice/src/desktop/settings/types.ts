@@ -188,6 +188,12 @@ export interface UmbraDesktopSettings {
    * `parseSettings` gives: an unknown optional field costs an older build nothing (design D14).
    */
   layout?: UmbraDesktopLauncherLayout;
+
+  /**
+   * Whether Compare leaves out the fields that are the same (#246). Set by the switch in its footer and
+   * nowhere else, so it is absent until somebody has used that. Optional for the same reason as `layout`.
+   */
+  compareOnlyChanges?: boolean;
 }
 
 /** What the desktop element needs in order to paint a wallpaper. */

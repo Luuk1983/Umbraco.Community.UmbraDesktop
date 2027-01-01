@@ -29,6 +29,8 @@ The preview shows the last saved version. While the editor holds unsaved changes
 page says so. Each save or publish reloads the preview, and so does somebody else saving the same
 document. Typing does not.
 
+To see which fields differ from the published page or an older version, use [Compare](compare.md).
+
 ## Docked or in a window
 
 When there is room, the preview opens docked: a pane inside the document window. The window grows to
