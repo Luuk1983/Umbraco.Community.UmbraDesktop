@@ -72,3 +72,11 @@ Later mockups, one set per feature, named after the design doc they belong to:
   the owner's follow-up: the guidelines as one line of icons and short values that opens into the
   table, closed and opened. Generated once from the variants' styles; static.
 - **[add-ons/](./add-ons/)**: the Add-ons app, the list of add-ons from the Umbraco Marketplace, with its details page, install states and offline view. Built from live Marketplace data by `add-ons/_build/add-ons.cjs`, which needs the internet.
+- **[2026-12-29-compare.html](./2026-12-29-compare.html)**: the Compare pane beside a page, with an older version,
+  a colleague's save before and after combining, the list to choose from and the published version, for
+  [`../2026-12-29-compare-design.md`](../2026-12-29-compare-design.md).
+- **[compare/redesign.html](./compare/redesign.html)**: the Compare pane redesigned after the first build (2026-12-31):
+  the changes or the whole older version, in Umbraco's own editors and field layout, level with the editor beside it, and
+  what it does when restoring. Built by `compare/_build/redesign.cjs`; static.
+- **[compare/fields.html](./compare/fields.html)**: the fields of that pane as they look in the editor (2027-01-01), with
+  tabs, icon buttons and a block that opens in a text, for §15 of the same document. Built by `compare/_build/fields.cjs`; static.

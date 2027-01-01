@@ -94,6 +94,9 @@ export class UmbraDesktopSettingsContext extends UmbContextBase {
   /** Whether a document window offers to open the workspace view it shows beside its editor. */
   public readonly viewsBeside = this.#settings.asObservablePart((settings) => settings.viewsBeside);
 
+  /** Whether Compare shows only the fields that differ (#246). Off until this person says otherwise. */
+  public readonly compareOnlyChanges = this.#settings.asObservablePart((settings) => settings.compareOnlyChanges ?? false);
+
   /**
    * How this user wants dates and times formatted: which culture, and any clock override.
    *
@@ -402,6 +405,15 @@ export class UmbraDesktopSettingsContext extends UmbContextBase {
    */
   public setViewsBeside(enabled: boolean): void {
     this.#update({ viewsBeside: enabled });
+  }
+
+  /**
+   * Leave out the fields that are the same in Compare, or show the whole version again. Persists, so the
+   * next comparison opens the way this one was left.
+   * @param only Whether only the fields that differ are shown.
+   */
+  public setCompareOnlyChanges(only: boolean): void {
+    this.#update({ compareOnlyChanges: only });
   }
 
   /**
